@@ -61,6 +61,7 @@ export default function SavedList({
   total,
   initialLean = null,
   initialCategory = null,
+  initialQuery = null,
   sort = "newest",
 }: {
   userId: string;
@@ -72,6 +73,8 @@ export default function SavedList({
   /** `?lean=` / `?cat=` from the page URL (unvalidated). */
   initialLean?: string | null;
   initialCategory?: string | null;
+  /** `?q=` search text from the page URL. */
+  initialQuery?: string | null;
   /** Server-applied order (`?sort=`); chips link to the other orders. */
   sort?: SavedSort;
 }) {
@@ -94,6 +97,21 @@ export default function SavedList({
   const [category, setCategoryState] = useState<CategoryChip | "all">(
     () => CATEGORY_CHIPS.find((c) => c === initialCategory) ?? "all",
   );
+  // Search box: matches headline or outlet name over the loaded rows. Kept
+  // in the URL as ?q= like the chips, so it survives Load more and refresh.
+  const [query, setQueryState] = useState(() =>
+    (initialQuery ?? "").slice(0, 100),
+  );
+  const setQuery = (v: string) => {
+    setQueryState(v);
+    setParams({ q: v.trim() ? v : null });
+  };
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const queryOk = (r: SavedItem) => {
+    if (terms.length === 0) return true;
+    const hay = `${r.title ?? ""} ${r.source ?? ""}`.toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  };
   const setLean = (v: Lean | "all") => {
     setLeanState(v);
     setParams({ lean: v === "all" ? null : v });
@@ -105,7 +123,8 @@ export default function SavedList({
   const clearFilters = () => {
     setLeanState("all");
     setCategoryState("all");
-    setParams({ lean: null, cat: null });
+    setQueryState("");
+    setParams({ lean: null, cat: null, q: null });
   };
   // Sort chips are links: "oldest" changes which rows the server loads.
   // They keep the chip filters and start back at the first page.
@@ -114,6 +133,7 @@ export default function SavedList({
     if (key !== "newest") q.set("sort", key);
     if (lean !== "all") q.set("lean", lean);
     if (category !== "all") q.set("cat", category);
+    if (terms.length) q.set("q", query);
     const str = q.toString();
     return `/saved${str ? `?${str}` : ""}`;
   };
@@ -125,12 +145,15 @@ export default function SavedList({
     const q = new URLSearchParams(query);
     if (lean !== "all") q.set("lean", lean);
     if (category !== "all") q.set("cat", category);
+    if (terms.length) q.set("q", query);
     return `${path}?${q.toString()}`;
   })();
   const opinionCount = rows.filter((r) => isOpinion(asStory(r))).length;
-  const afterOpinion = hideOpinion
+  // Chip counts follow the opinion choice and the search box.
+  const opinionOk = hideOpinion
     ? rows.filter((r) => !isOpinion(asStory(r)))
     : rows;
+  const afterOpinion = opinionOk.filter(queryOk);
   const leanOk = (r: SavedItem) => lean === "all" || r.lean === lean;
   const catOk = (r: SavedItem) => category === "all" || catOf(r) === category;
   // Each chip row's counts follow the opinion choice and the other row, so
@@ -148,7 +171,7 @@ export default function SavedList({
   const showLeanRow = new Set(rows.map((r) => r.lean)).size > 1;
   const showCatRow = new Set(rows.map(catOf)).size > 1;
   const visible = afterOpinion.filter((r) => leanOk(r) && catOk(r));
-  const filtered = lean !== "all" || category !== "all";
+  const filtered = lean !== "all" || category !== "all" || terms.length > 0;
   const savedTotal = Math.max(rows.length, (total ?? 0) - removed.size);
 
   async function remove(link: string) {
@@ -210,6 +233,25 @@ export default function SavedList({
               </Link>
             );
           })}
+        </div>
+      )}
+      {rows.length > 1 && (
+        <div className="mt-3">
+          <label htmlFor="saved-search" className="sr-only">
+            Search your saved articles
+          </label>
+          <input
+            id="saved-search"
+            type="search"
+            value={query}
+            maxLength={100}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setQuery("");
+            }}
+            placeholder="Search your saved articles (headline or outlet)"
+            className="w-full rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none sm:max-w-md"
+          />
         </div>
       )}
       {(opinionCount > 0 || hideOpinion) && (
@@ -306,7 +348,7 @@ export default function SavedList({
       )}
       {filtered && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          Showing {visible.length} of {afterOpinion.length} loaded
+          Showing {visible.length} of {opinionOk.length} loaded
           <button
             type="button"
             onClick={clearFilters}
@@ -318,8 +360,10 @@ export default function SavedList({
       )}
       {visible.length === 0 && filtered ? (
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
-          No saved articles match these filters
-          {hideOpinion ? " (opinion hidden)" : ""}.{" "}
+          No saved articles match{" "}
+          {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "these filters"}
+          {hideOpinion ? " (opinion hidden)" : ""}
+          {terms.length && moreLink ? " in the loaded articles" : ""}.{" "}
           <button
             type="button"
             onClick={clearFilters}
