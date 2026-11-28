@@ -17,7 +17,7 @@ function rememberOpinion(request: NextRequest, response: NextResponse) {
 
 // Refreshes the Supabase auth session cookie on each request so server
 // components see a valid user. No-op when Supabase isn't configured.
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 

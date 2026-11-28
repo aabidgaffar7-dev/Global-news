@@ -1,6 +1,6 @@
 // "Hide opinion" is remembered per reader in a cookie. The URL wins when it
 // says `?opinion=hide` or `?opinion=show`; otherwise the stored choice applies.
-// middleware.ts writes the cookie whenever the URL carries an explicit choice.
+// proxy.ts writes the cookie whenever the URL carries an explicit choice.
 
 export const OPINION_COOKIE = "gn_hide_opinion";
 export const OPINION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;

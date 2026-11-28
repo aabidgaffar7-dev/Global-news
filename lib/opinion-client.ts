@@ -2,7 +2,7 @@
 
 // Client-side access to the remembered "Hide opinion" choice, for pages that
 // filter in the browser (search, category) so they can stay cached. Reads and
-// writes the same cookie middleware.ts sets from `?opinion=hide|show`.
+// writes the same cookie proxy.ts sets from `?opinion=hide|show`.
 import { useCallback, useSyncExternalStore } from "react";
 import { OPINION_COOKIE, OPINION_COOKIE_MAX_AGE } from "@/lib/opinion";
 
