@@ -127,6 +127,7 @@ export default async function SavedPage({
           initialLean={lean ?? null}
           initialCategory={cat ?? null}
           initialQuery={q ?? null}
+          maxLimit={MAX}
         />
       </main>
     </div>

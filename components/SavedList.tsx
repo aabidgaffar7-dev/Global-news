@@ -63,6 +63,7 @@ export default function SavedList({
   initialCategory = null,
   initialQuery = null,
   sort = "newest",
+  maxLimit = 1200,
 }: {
   userId: string;
   items: SavedItem[];
@@ -77,6 +78,8 @@ export default function SavedList({
   initialQuery?: string | null;
   /** Server-applied order (`?sort=`); chips link to the other orders. */
   sort?: SavedSort;
+  /** Largest `?n=` the page accepts; "Search all saved" asks for it. */
+  maxLimit?: number;
 }) {
   // Removals are tracked as a set (not a copy of `items`) so "Load more",
   // which re-renders the page with more items, keeps this list in step
@@ -138,16 +141,22 @@ export default function SavedList({
     return `/saved${str ? `?${str}` : ""}`;
   };
   const liveCount = rows.filter((r) => !r.external).length;
-  // "Load more" re-renders the page with a bigger limit; carry the chips.
-  const moreLink = (() => {
-    if (!moreHref) return null;
-    const [path, query = ""] = moreHref.split("?");
-    const q = new URLSearchParams(query);
+  // "Load more" re-renders the page with a bigger limit; carry the chips
+  // and the search text. `n` overrides the limit (used by "Search all").
+  const withFilters = (href: string, n?: number) => {
+    const [path, qs = ""] = href.split("?");
+    const q = new URLSearchParams(qs);
+    if (n) q.set("n", String(n));
     if (lean !== "all") q.set("lean", lean);
     if (category !== "all") q.set("cat", category);
     if (terms.length) q.set("q", query);
     return `${path}?${q.toString()}`;
-  })();
+  };
+  const moreLink = moreHref ? withFilters(moreHref) : null;
+  // A search only sees loaded rows; when more saves exist, offer to load
+  // them all (up to the page's `maxLimit`) so the search covers everything.
+  const searchAllLink =
+    moreHref && terms.length ? withFilters(moreHref, maxLimit) : null;
   const opinionCount = rows.filter((r) => isOpinion(asStory(r))).length;
   // Chip counts follow the opinion choice and the search box.
   const opinionOk = hideOpinion
@@ -349,6 +358,15 @@ export default function SavedList({
       {filtered && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           Showing {visible.length} of {opinionOk.length} loaded
+          {searchAllLink && visible.length > 0 && (
+            <Link
+              href={searchAllLink}
+              scroll={false}
+              className="rounded-full border border-white/10 px-2 py-0.5 text-cyan-300 transition hover:border-white/25"
+            >
+              Search all {Math.min(savedTotal, maxLimit)} saved
+            </Link>
+          )}
           <button
             type="button"
             onClick={clearFilters}
@@ -363,13 +381,25 @@ export default function SavedList({
           No saved articles match{" "}
           {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "these filters"}
           {hideOpinion ? " (opinion hidden)" : ""}
-          {terms.length && moreLink ? " in the loaded articles" : ""}.{" "}
+          {searchAllLink ? ` in the ${rows.length} loaded articles` : ""}.{" "}
+          {searchAllLink ? (
+            <>
+              <Link
+                href={searchAllLink}
+                scroll={false}
+                className="text-cyan-300 underline-offset-2 hover:underline"
+              >
+                Search all {Math.min(savedTotal, maxLimit)} saved
+              </Link>{" "}
+              or{" "}
+            </>
+          ) : null}
           <button
             type="button"
             onClick={clearFilters}
             className="text-cyan-300 underline-offset-2 hover:underline"
           >
-            Clear filters
+            {searchAllLink ? "clear filters" : "Clear filters"}
           </button>
         </p>
       ) : visible.length === 0 ? (
