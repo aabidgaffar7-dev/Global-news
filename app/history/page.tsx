@@ -18,7 +18,12 @@ type Row = {
   viewed_at: string;
 };
 
-export default async function HistoryPage() {
+export default async function HistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const { q } = await searchParams;
   const user = await getUser();
   if (!user) redirect("/login");
 
@@ -90,6 +95,7 @@ export default async function HistoryPage() {
           items={items}
           userId={user.id}
           savedLinks={savedLinks}
+          initialQuery={typeof q === "string" ? q : null}
         />
       </main>
     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import StoryImage from "@/components/StoryImage";
 import OpinionTag from "@/components/OpinionTag";
@@ -8,6 +9,7 @@ import { CATEGORY_META, type Category } from "@/lib/categories";
 import { timeAgo } from "@/lib/format";
 import { isOpinion } from "@/lib/compare";
 import { useHideOpinion } from "@/lib/opinion-client";
+import { useUrlParams } from "@/lib/url-state-client";
 
 export type HistoryItem = {
   link: string;
@@ -29,20 +31,42 @@ export default function HistoryList({
   items,
   userId,
   savedLinks,
+  initialQuery = null,
 }: {
   items: HistoryItem[];
   userId: string;
   /** Links from this list the reader has already saved. */
   savedLinks: string[];
+  /** `?q=` search text from the page URL. */
+  initialQuery?: string | null;
 }) {
   const saved = new Set(savedLinks);
   // Same remembered "Hide opinion" choice as the rest of the site.
   const [hideOpinion, setHideOpinion] = useHideOpinion();
   const asStory = (r: HistoryItem) => ({ link: r.link, title: r.title ?? "" });
+  // Search box: every word must appear in the headline or outlet name. Kept
+  // in the URL as ?q= (same pattern as /saved) so refreshes and shared links
+  // keep it; the page is per-request, so the server hands it over and there's
+  // no unfiltered flash.
+  const [, setParams] = useUrlParams();
+  const [query, setQueryState] = useState(() =>
+    (initialQuery ?? "").slice(0, 100),
+  );
+  const setQuery = (v: string) => {
+    setQueryState(v);
+    setParams({ q: v.trim() ? v : null });
+  };
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const queryOk = (r: HistoryItem) => {
+    if (terms.length === 0) return true;
+    const hay = `${r.title ?? ""} ${r.source ?? ""}`.toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  };
   const opinionCount = items.filter((r) => isOpinion(asStory(r))).length;
-  const visible = hideOpinion
+  const opinionOk = hideOpinion
     ? items.filter((r) => !isOpinion(asStory(r)))
     : items;
+  const visible = opinionOk.filter(queryOk);
 
   if (items.length === 0)
     return (
@@ -53,8 +77,29 @@ export default function HistoryList({
 
   return (
     <>
+      {items.length > 1 && (
+        <div className="mt-6">
+          <label htmlFor="history-search" className="sr-only">
+            Search your reading history
+          </label>
+          <input
+            id="history-search"
+            type="search"
+            value={query}
+            maxLength={100}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setQuery("");
+            }}
+            placeholder="Search your reading history (headline or outlet)"
+            className="w-full rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none sm:max-w-md"
+          />
+        </div>
+      )}
       {(opinionCount > 0 || hideOpinion) && (
-        <div className="mt-6 flex flex-wrap items-center gap-2 text-xs">
+        <div
+          className={`${items.length > 1 ? "mt-3" : "mt-6"} flex flex-wrap items-center gap-2 text-xs`}
+        >
           <button
             type="button"
             onClick={() => setHideOpinion(!hideOpinion)}
@@ -75,7 +120,32 @@ export default function HistoryList({
           )}
         </div>
       )}
-      {visible.length === 0 ? (
+      {terms.length > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          {visible.length} of {opinionOk.length}{" "}
+          {opinionOk.length === 1 ? "read matches" : "reads match"}
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="rounded-full border border-white/10 px-2 py-0.5 text-slate-300 transition hover:border-white/25"
+          >
+            ✕ Clear search
+          </button>
+        </p>
+      )}
+      {visible.length === 0 && terms.length > 0 ? (
+        <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
+          Nothing in your recent history matches &ldquo;{query.trim()}&rdquo;
+          {hideOpinion ? " (opinion hidden)" : ""}.{" "}
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="text-cyan-300 underline-offset-2 hover:underline"
+          >
+            Clear search
+          </button>
+        </p>
+      ) : visible.length === 0 ? (
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
           Everything in your recent history is opinion.{" "}
           <button
