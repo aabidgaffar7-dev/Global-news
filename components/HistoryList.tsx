@@ -5,11 +5,22 @@ import Link from "next/link";
 import StoryImage from "@/components/StoryImage";
 import OpinionTag from "@/components/OpinionTag";
 import SaveButton from "@/components/SaveButton";
-import { CATEGORY_META, type Category } from "@/lib/categories";
+import {
+  CATEGORY_META,
+  DISPLAY_CATEGORIES,
+  type Category,
+} from "@/lib/categories";
 import { timeAgo } from "@/lib/format";
 import { isOpinion } from "@/lib/compare";
 import { useHideOpinion } from "@/lib/opinion-client";
 import { useUrlParams } from "@/lib/url-state-client";
+
+// Chip order for the category row: the site's category cards, then the
+// "world" fallback bucket, then anything uncategorized as "Other".
+const CATEGORY_CHIPS = [...DISPLAY_CATEGORIES, "world", "other"] as const;
+type CategoryChip = (typeof CATEGORY_CHIPS)[number];
+const catOf = (r: { category: string | null }): Category | "other" =>
+  r.category && r.category in CATEGORY_META ? (r.category as Category) : "other";
 
 export type HistoryItem = {
   link: string;
@@ -32,6 +43,7 @@ export default function HistoryList({
   userId,
   savedLinks,
   initialQuery = null,
+  initialCategory = null,
   moreHref = null,
   total,
   maxLimit = 1200,
@@ -42,6 +54,8 @@ export default function HistoryList({
   savedLinks: string[];
   /** `?q=` search text from the page URL. */
   initialQuery?: string | null;
+  /** `?cat=` from the page URL (unvalidated). */
+  initialCategory?: string | null;
   /** "Load more" link (same page, bigger limit); null when all are shown. */
   moreHref?: string | null;
   /** Every read in the reader's history (not just the loaded page). */
@@ -65,6 +79,20 @@ export default function HistoryList({
     setQueryState(v);
     setParams({ q: v.trim() ? v : null });
   };
+  // Category chips: kept in the URL as ?cat= like /saved, so the filtered
+  // view survives Load more, refreshes and shared links.
+  const [category, setCategoryState] = useState<CategoryChip | "all">(
+    () => CATEGORY_CHIPS.find((c) => c === initialCategory) ?? "all",
+  );
+  const setCategory = (v: CategoryChip | "all") => {
+    setCategoryState(v);
+    setParams({ cat: v === "all" ? null : v });
+  };
+  const clearFilters = () => {
+    setQueryState("");
+    setCategoryState("all");
+    setParams({ q: null, cat: null });
+  };
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const queryOk = (r: HistoryItem) => {
     if (terms.length === 0) return true;
@@ -75,7 +103,20 @@ export default function HistoryList({
   const opinionOk = hideOpinion
     ? items.filter((r) => !isOpinion(asStory(r)))
     : items;
-  const visible = opinionOk.filter(queryOk);
+  const afterQuery = opinionOk.filter(queryOk);
+  // Chip counts follow Hide opinion and the search box, so each number
+  // matches what tapping the chip would show.
+  const catCounts = new Map<Category | "other", number>();
+  for (const r of afterQuery)
+    catCounts.set(catOf(r), (catCounts.get(catOf(r)) ?? 0) + 1);
+  const cats = CATEGORY_CHIPS.filter(
+    (c) => catCounts.has(c) || c === category,
+  );
+  const showCatRow = new Set(items.map(catOf)).size > 1;
+  const visible = afterQuery.filter(
+    (r) => category === "all" || catOf(r) === category,
+  );
+  const filtered = terms.length > 0 || category !== "all";
   // "Load more" re-renders the page with a bigger limit; carry the search
   // text. `n` overrides the limit (used by "Search all").
   const withQuery = (href: string, n?: number) => {
@@ -83,15 +124,16 @@ export default function HistoryList({
     const p = new URLSearchParams(qs);
     if (n) p.set("n", String(n));
     if (terms.length) p.set("q", query);
+    if (category !== "all") p.set("cat", category);
     return `${path}?${p.toString()}`;
   };
   const moreLink = moreHref ? withQuery(moreHref) : null;
   // A search only sees loaded rows; when more history exists, offer to load
   // it all (up to `maxLimit`) so the search covers everything.
   const searchAllLink =
-    moreHref && terms.length ? withQuery(moreHref, maxLimit) : null;
+    moreHref && filtered ? withQuery(moreHref, maxLimit) : null;
   const historyTotal = Math.max(items.length, total ?? 0);
-  const searchAllLabel = `Search all ${Math.min(historyTotal, maxLimit)} reads`;
+  const searchAllLabel = `${terms.length ? "Search" : "Load"} all ${Math.min(historyTotal, maxLimit)} reads`;
 
   if (items.length === 0)
     return (
@@ -145,7 +187,41 @@ export default function HistoryList({
           )}
         </div>
       )}
-      {terms.length > 0 && (
+      {showCatRow && (
+        <div
+          className="mt-3 flex flex-wrap gap-1.5 text-xs"
+          role="group"
+          aria-label="Filter by category"
+        >
+          {(["all", ...cats] as const).map((c) => {
+            const active = category === c;
+            const meta = c === "all" || c === "other" ? null : CATEGORY_META[c];
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCategory(c)}
+                aria-pressed={active}
+                className={`rounded-full border px-2.5 py-1 transition ${
+                  active
+                    ? "border-transparent bg-white/10 text-white"
+                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+                }`}
+                style={
+                  meta && active
+                    ? { color: meta.color, background: `${meta.color}1f` }
+                    : undefined
+                }
+              >
+                {c === "all"
+                  ? `All categories · ${afterQuery.length}`
+                  : `${meta ? `${meta.emoji} ${meta.label}` : "Other"} · ${catCounts.get(c) ?? 0}`}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {filtered && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           {visible.length} of {opinionOk.length}{" "}
           {opinionOk.length === 1 ? "read matches" : "reads match"}
@@ -160,17 +236,19 @@ export default function HistoryList({
           )}
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={clearFilters}
             className="rounded-full border border-white/10 px-2 py-0.5 text-slate-300 transition hover:border-white/25"
           >
-            ✕ Clear search
+            {category === "all" ? "✕ Clear search" : "✕ Clear filters"}
           </button>
         </p>
       )}
-      {visible.length === 0 && terms.length > 0 ? (
+      {visible.length === 0 && filtered ? (
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
           Nothing in your {searchAllLink ? `${items.length} loaded reads` : "history"}{" "}
-          matches &ldquo;{query.trim()}&rdquo;
+          matches{" "}
+          {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "this category"}
+          {terms.length && category !== "all" ? " in this category" : ""}
           {hideOpinion ? " (opinion hidden)" : ""}.{" "}
           {searchAllLink ? (
             <>
@@ -186,10 +264,10 @@ export default function HistoryList({
           ) : null}
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={clearFilters}
             className="text-cyan-300 underline-offset-2 hover:underline"
           >
-            {searchAllLink ? "clear search" : "Clear search"}
+            {searchAllLink ? "clear filters" : "Clear filters"}
           </button>
         </p>
       ) : visible.length === 0 ? (

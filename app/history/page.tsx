@@ -26,9 +26,9 @@ type Row = {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; n?: string }>;
+  searchParams: Promise<{ q?: string; n?: string; cat?: string }>;
 }) {
-  const { q, n } = await searchParams;
+  const { q, n, cat } = await searchParams;
   const asked = Math.floor(Number(n));
   const limit = Number.isFinite(asked)
     ? Math.min(MAX, Math.max(PAGE, Math.ceil(asked / PAGE) * PAGE))
@@ -113,6 +113,7 @@ export default async function HistoryPage({
           userId={user.id}
           savedLinks={savedLinks}
           initialQuery={typeof q === "string" ? q : null}
+          initialCategory={typeof cat === "string" ? cat : null}
           total={Math.max(count ?? 0, rows.length)}
           moreHref={hasMore ? `/history?n=${limit + PAGE}` : null}
           maxLimit={MAX}
