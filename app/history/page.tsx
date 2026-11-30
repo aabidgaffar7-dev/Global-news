@@ -10,6 +10,11 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Reading history" };
 
+// "Load more" grows the limit in the URL (?n=120, ?n=180, ...) rather than
+// paging by offset, same as /saved, so new reads never shift the pages.
+const PAGE = 60;
+const MAX = 1200;
+
 type Row = {
   link: string;
   title: string | null;
@@ -21,20 +26,33 @@ type Row = {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; n?: string }>;
 }) {
-  const { q } = await searchParams;
+  const { q, n } = await searchParams;
+  const asked = Math.floor(Number(n));
+  const limit = Number.isFinite(asked)
+    ? Math.min(MAX, Math.max(PAGE, Math.ceil(asked / PAGE) * PAGE))
+    : PAGE;
   const user = await getUser();
   if (!user) redirect("/login");
 
   const sb = await getServerSupabase();
-  const { data } = await sb
-    .from("reading_history")
-    .select("link,title,source,category,viewed_at")
-    .eq("user_id", user.id)
-    .order("viewed_at", { ascending: false })
-    .limit(60);
-  const rows = (data ?? []) as Row[];
+  // One extra row tells us whether there's more to load; the head-only
+  // count lets the page say "Showing 60 of 240 reads".
+  const [{ data }, { count }] = await Promise.all([
+    sb
+      .from("reading_history")
+      .select("link,title,source,category,viewed_at")
+      .eq("user_id", user.id)
+      .order("viewed_at", { ascending: false })
+      .limit(limit + 1),
+    sb
+      .from("reading_history")
+      .select("link", { count: "exact", head: true })
+      .eq("user_id", user.id),
+  ]);
+  const hasMore = (data?.length ?? 0) > limit && limit < MAX;
+  const rows = ((data ?? []) as Row[]).slice(0, limit);
 
   // Map reads still in the live feed back to their in-app article page (+ image).
   const stories = await getAllStories();
@@ -87,8 +105,7 @@ export default async function HistoryPage({
           Reading <span className="aurora-text italic">history</span>
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Everything you&apos;ve opened — your last {rows.length}{" "}
-          {rows.length === 1 ? "story" : "stories"}.
+          Everything you&apos;ve opened, newest first.
         </p>
 
         <HistoryList
@@ -96,6 +113,9 @@ export default async function HistoryPage({
           userId={user.id}
           savedLinks={savedLinks}
           initialQuery={typeof q === "string" ? q : null}
+          total={Math.max(count ?? 0, rows.length)}
+          moreHref={hasMore ? `/history?n=${limit + PAGE}` : null}
+          maxLimit={MAX}
         />
       </main>
     </div>

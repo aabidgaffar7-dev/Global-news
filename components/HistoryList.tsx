@@ -32,6 +32,9 @@ export default function HistoryList({
   userId,
   savedLinks,
   initialQuery = null,
+  moreHref = null,
+  total,
+  maxLimit = 1200,
 }: {
   items: HistoryItem[];
   userId: string;
@@ -39,6 +42,12 @@ export default function HistoryList({
   savedLinks: string[];
   /** `?q=` search text from the page URL. */
   initialQuery?: string | null;
+  /** "Load more" link (same page, bigger limit); null when all are shown. */
+  moreHref?: string | null;
+  /** Every read in the reader's history (not just the loaded page). */
+  total?: number;
+  /** Largest `?n=` the page accepts; "Search all" asks for it. */
+  maxLimit?: number;
 }) {
   const saved = new Set(savedLinks);
   // Same remembered "Hide opinion" choice as the rest of the site.
@@ -67,6 +76,22 @@ export default function HistoryList({
     ? items.filter((r) => !isOpinion(asStory(r)))
     : items;
   const visible = opinionOk.filter(queryOk);
+  // "Load more" re-renders the page with a bigger limit; carry the search
+  // text. `n` overrides the limit (used by "Search all").
+  const withQuery = (href: string, n?: number) => {
+    const [path, qs = ""] = href.split("?");
+    const p = new URLSearchParams(qs);
+    if (n) p.set("n", String(n));
+    if (terms.length) p.set("q", query);
+    return `${path}?${p.toString()}`;
+  };
+  const moreLink = moreHref ? withQuery(moreHref) : null;
+  // A search only sees loaded rows; when more history exists, offer to load
+  // it all (up to `maxLimit`) so the search covers everything.
+  const searchAllLink =
+    moreHref && terms.length ? withQuery(moreHref, maxLimit) : null;
+  const historyTotal = Math.max(items.length, total ?? 0);
+  const searchAllLabel = `Search all ${Math.min(historyTotal, maxLimit)} reads`;
 
   if (items.length === 0)
     return (
@@ -124,6 +149,15 @@ export default function HistoryList({
         <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           {visible.length} of {opinionOk.length}{" "}
           {opinionOk.length === 1 ? "read matches" : "reads match"}
+          {searchAllLink && visible.length > 0 && (
+            <Link
+              href={searchAllLink}
+              scroll={false}
+              className="rounded-full border border-white/10 px-2 py-0.5 text-cyan-300 transition hover:border-white/25"
+            >
+              {searchAllLabel}
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setQuery("")}
@@ -135,14 +169,27 @@ export default function HistoryList({
       )}
       {visible.length === 0 && terms.length > 0 ? (
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
-          Nothing in your recent history matches &ldquo;{query.trim()}&rdquo;
+          Nothing in your {searchAllLink ? `${items.length} loaded reads` : "history"}{" "}
+          matches &ldquo;{query.trim()}&rdquo;
           {hideOpinion ? " (opinion hidden)" : ""}.{" "}
+          {searchAllLink ? (
+            <>
+              <Link
+                href={searchAllLink}
+                scroll={false}
+                className="text-cyan-300 underline-offset-2 hover:underline"
+              >
+                {searchAllLabel}
+              </Link>{" "}
+              or{" "}
+            </>
+          ) : null}
           <button
             type="button"
             onClick={() => setQuery("")}
             className="text-cyan-300 underline-offset-2 hover:underline"
           >
-            Clear search
+            {searchAllLink ? "clear search" : "Clear search"}
           </button>
         </p>
       ) : visible.length === 0 ? (
@@ -229,6 +276,22 @@ export default function HistoryList({
             );
           })}
         </ul>
+      )}
+      {(moreLink || historyTotal > items.length) && (
+        <div className="mt-6 text-center">
+          <p className="mb-2 text-xs text-slate-500">
+            Showing {items.length} of {historyTotal} reads
+          </p>
+          {moreLink && (
+            <Link
+              href={moreLink}
+              scroll={false}
+              className="inline-flex rounded-full border border-white/15 px-5 py-2 text-sm text-slate-200 transition hover:border-cyan-400/50 hover:bg-white/[0.06]"
+            >
+              Load more history
+            </Link>
+          )}
+        </div>
       )}
     </>
   );
