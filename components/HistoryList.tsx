@@ -5,23 +5,19 @@ import Link from "next/link";
 import StoryImage from "@/components/StoryImage";
 import OpinionTag from "@/components/OpinionTag";
 import SaveButton from "@/components/SaveButton";
-import {
-  CATEGORY_META,
-  DISPLAY_CATEGORIES,
-  type Category,
-} from "@/lib/categories";
+import { CATEGORY_META, type Category } from "@/lib/categories";
 import { timeAgo } from "@/lib/format";
 import { isOpinion } from "@/lib/compare";
 import { useHideOpinion } from "@/lib/opinion-client";
 import { useUrlParams } from "@/lib/url-state-client";
 import { LEAN_META, LEAN_ORDER, type Lean } from "@/lib/feeds";
-
-// Chip order for the category row: the site's category cards, then the
-// "world" fallback bucket, then anything uncategorized as "Other".
-const CATEGORY_CHIPS = [...DISPLAY_CATEGORIES, "world", "other"] as const;
-type CategoryChip = (typeof CATEGORY_CHIPS)[number];
-const catOf = (r: { category: string | null }): Category | "other" =>
-  r.category && r.category in CATEGORY_META ? (r.category as Category) : "other";
+import {
+  CATEGORY_CHIPS,
+  CategoryChipRow,
+  LeanChipRow,
+  catOf,
+  type CategoryChip,
+} from "@/components/FilterChipRows";
 
 export type HistoryItem = {
   link: string;
@@ -209,72 +205,22 @@ export default function HistoryList({
         </div>
       )}
       {showLeanRow && (
-        <div
-          className="mt-3 flex flex-wrap gap-1.5 text-xs"
-          role="group"
-          aria-label="Filter by outlet lean"
-        >
-          {(["all", ...leans] as const).map((l) => {
-            const active = lean === l;
-            const meta = l === "all" ? null : LEAN_META[l];
-            return (
-              <button
-                key={l}
-                type="button"
-                onClick={() => setLean(l)}
-                aria-pressed={active}
-                className={`rounded-full border px-2.5 py-1 transition ${
-                  active
-                    ? "border-transparent bg-white/10 text-white"
-                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
-                }`}
-                style={
-                  meta && active
-                    ? { color: meta.color, background: `${meta.color}1f` }
-                    : undefined
-                }
-              >
-                {meta
-                  ? `${meta.label} · ${leanCounts.get(l as Lean) ?? 0}`
-                  : `All leans · ${afterQuery.filter(catOk).length}`}
-              </button>
-            );
-          })}
-        </div>
+        <LeanChipRow
+          leans={leans}
+          value={lean}
+          counts={leanCounts}
+          allCount={afterQuery.filter(catOk).length}
+          onChange={setLean}
+        />
       )}
       {showCatRow && (
-        <div
-          className="mt-3 flex flex-wrap gap-1.5 text-xs"
-          role="group"
-          aria-label="Filter by category"
-        >
-          {(["all", ...cats] as const).map((c) => {
-            const active = category === c;
-            const meta = c === "all" || c === "other" ? null : CATEGORY_META[c];
-            return (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCategory(c)}
-                aria-pressed={active}
-                className={`rounded-full border px-2.5 py-1 transition ${
-                  active
-                    ? "border-transparent bg-white/10 text-white"
-                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
-                }`}
-                style={
-                  meta && active
-                    ? { color: meta.color, background: `${meta.color}1f` }
-                    : undefined
-                }
-              >
-                {c === "all"
-                  ? `All categories · ${afterQuery.filter(leanOk).length}`
-                  : `${meta ? `${meta.emoji} ${meta.label}` : "Other"} · ${catCounts.get(c) ?? 0}`}
-              </button>
-            );
-          })}
-        </div>
+        <CategoryChipRow
+          categories={cats}
+          value={category}
+          counts={catCounts}
+          allCount={afterQuery.filter(leanOk).length}
+          onChange={setCategory}
+        />
       )}
       {filtered && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
