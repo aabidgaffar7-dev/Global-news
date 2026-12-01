@@ -14,6 +14,7 @@ import { timeAgo } from "@/lib/format";
 import { isOpinion } from "@/lib/compare";
 import { useHideOpinion } from "@/lib/opinion-client";
 import { useUrlParams } from "@/lib/url-state-client";
+import { LEAN_META, LEAN_ORDER, type Lean } from "@/lib/feeds";
 
 // Chip order for the category row: the site's category cards, then the
 // "world" fallback bucket, then anything uncategorized as "Other".
@@ -33,7 +34,8 @@ export type HistoryItem = {
   href: string;
   external: boolean;
   imageUrl: string | null;
-  lean: { label: string; color: string } | null;
+  /** Resolved server-side (live story, else roster name match, else unrated). */
+  lean: Lean;
   // In-app article id while live (stored with a save), else null.
   storyId: string | null;
 };
@@ -44,6 +46,7 @@ export default function HistoryList({
   savedLinks,
   initialQuery = null,
   initialCategory = null,
+  initialLean = null,
   moreHref = null,
   total,
   maxLimit = 1200,
@@ -56,6 +59,8 @@ export default function HistoryList({
   initialQuery?: string | null;
   /** `?cat=` from the page URL (unvalidated). */
   initialCategory?: string | null;
+  /** `?lean=` from the page URL (unvalidated). */
+  initialLean?: string | null;
   /** "Load more" link (same page, bigger limit); null when all are shown. */
   moreHref?: string | null;
   /** Every read in the reader's history (not just the loaded page). */
@@ -88,10 +93,19 @@ export default function HistoryList({
     setCategoryState(v);
     setParams({ cat: v === "all" ? null : v });
   };
+  // Lean chips: same rules and URL key (?lean=) as /saved.
+  const [lean, setLeanState] = useState<Lean | "all">(
+    () => LEAN_ORDER.find((l) => l === initialLean) ?? "all",
+  );
+  const setLean = (v: Lean | "all") => {
+    setLeanState(v);
+    setParams({ lean: v === "all" ? null : v });
+  };
   const clearFilters = () => {
     setQueryState("");
     setCategoryState("all");
-    setParams({ q: null, cat: null });
+    setLeanState("all");
+    setParams({ q: null, cat: null, lean: null });
   };
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const queryOk = (r: HistoryItem) => {
@@ -104,19 +118,25 @@ export default function HistoryList({
     ? items.filter((r) => !isOpinion(asStory(r)))
     : items;
   const afterQuery = opinionOk.filter(queryOk);
-  // Chip counts follow Hide opinion and the search box, so each number
-  // matches what tapping the chip would show.
+  const leanOk = (r: HistoryItem) => lean === "all" || r.lean === lean;
+  const catOk = (r: HistoryItem) => category === "all" || catOf(r) === category;
+  // Each chip row's counts follow Hide opinion, the search box and the other
+  // row, so every number matches what tapping the chip would show.
+  const leanCounts = new Map<Lean, number>();
+  for (const r of afterQuery.filter(catOk))
+    leanCounts.set(r.lean, (leanCounts.get(r.lean) ?? 0) + 1);
   const catCounts = new Map<Category | "other", number>();
-  for (const r of afterQuery)
+  for (const r of afterQuery.filter(leanOk))
     catCounts.set(catOf(r), (catCounts.get(catOf(r)) ?? 0) + 1);
+  const leans = LEAN_ORDER.filter((l) => leanCounts.has(l) || l === lean);
+  const showLeanRow = new Set(items.map((r) => r.lean)).size > 1;
   const cats = CATEGORY_CHIPS.filter(
     (c) => catCounts.has(c) || c === category,
   );
   const showCatRow = new Set(items.map(catOf)).size > 1;
-  const visible = afterQuery.filter(
-    (r) => category === "all" || catOf(r) === category,
-  );
-  const filtered = terms.length > 0 || category !== "all";
+  const visible = afterQuery.filter((r) => leanOk(r) && catOk(r));
+  const chipFiltered = category !== "all" || lean !== "all";
+  const filtered = terms.length > 0 || chipFiltered;
   // "Load more" re-renders the page with a bigger limit; carry the search
   // text. `n` overrides the limit (used by "Search all").
   const withQuery = (href: string, n?: number) => {
@@ -125,6 +145,7 @@ export default function HistoryList({
     if (n) p.set("n", String(n));
     if (terms.length) p.set("q", query);
     if (category !== "all") p.set("cat", category);
+    if (lean !== "all") p.set("lean", lean);
     return `${path}?${p.toString()}`;
   };
   const moreLink = moreHref ? withQuery(moreHref) : null;
@@ -187,6 +208,40 @@ export default function HistoryList({
           )}
         </div>
       )}
+      {showLeanRow && (
+        <div
+          className="mt-3 flex flex-wrap gap-1.5 text-xs"
+          role="group"
+          aria-label="Filter by outlet lean"
+        >
+          {(["all", ...leans] as const).map((l) => {
+            const active = lean === l;
+            const meta = l === "all" ? null : LEAN_META[l];
+            return (
+              <button
+                key={l}
+                type="button"
+                onClick={() => setLean(l)}
+                aria-pressed={active}
+                className={`rounded-full border px-2.5 py-1 transition ${
+                  active
+                    ? "border-transparent bg-white/10 text-white"
+                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+                }`}
+                style={
+                  meta && active
+                    ? { color: meta.color, background: `${meta.color}1f` }
+                    : undefined
+                }
+              >
+                {meta
+                  ? `${meta.label} · ${leanCounts.get(l as Lean) ?? 0}`
+                  : `All leans · ${afterQuery.filter(catOk).length}`}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {showCatRow && (
         <div
           className="mt-3 flex flex-wrap gap-1.5 text-xs"
@@ -214,7 +269,7 @@ export default function HistoryList({
                 }
               >
                 {c === "all"
-                  ? `All categories · ${afterQuery.length}`
+                  ? `All categories · ${afterQuery.filter(leanOk).length}`
                   : `${meta ? `${meta.emoji} ${meta.label}` : "Other"} · ${catCounts.get(c) ?? 0}`}
               </button>
             );
@@ -239,7 +294,7 @@ export default function HistoryList({
             onClick={clearFilters}
             className="rounded-full border border-white/10 px-2 py-0.5 text-slate-300 transition hover:border-white/25"
           >
-            {category === "all" ? "✕ Clear search" : "✕ Clear filters"}
+            {chipFiltered ? "✕ Clear filters" : "✕ Clear search"}
           </button>
         </p>
       )}
@@ -247,8 +302,8 @@ export default function HistoryList({
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
           Nothing in your {searchAllLink ? `${items.length} loaded reads` : "history"}{" "}
           matches{" "}
-          {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "this category"}
-          {terms.length && category !== "all" ? " in this category" : ""}
+          {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "these filters"}
+          {terms.length && chipFiltered ? " with these filters" : ""}
           {hideOpinion ? " (opinion hidden)" : ""}.{" "}
           {searchAllLink ? (
             <>
@@ -320,11 +375,15 @@ export default function HistoryList({
                       <span className="font-medium text-slate-300">
                         {r.source}
                       </span>
-                      {r.lean && (
-                        <span style={{ color: r.lean.color }}>
-                          · {r.lean.label}
-                        </span>
-                      )}
+                      <span
+                        className="rounded-full px-1.5 py-0.5"
+                        style={{
+                          color: LEAN_META[r.lean].color,
+                          background: `${LEAN_META[r.lean].color}1a`,
+                        }}
+                      >
+                        {LEAN_META[r.lean].label}
+                      </span>
                       <span>· read {timeAgo(r.viewedAt)}</span>
                       <OpinionTag story={asStory(r)} />
                       {r.external && (

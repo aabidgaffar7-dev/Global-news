@@ -4,7 +4,7 @@ import SiteHeader from "@/components/SiteHeader";
 import HistoryList, { type HistoryItem } from "@/components/HistoryList";
 import { getUser, getServerSupabase } from "@/lib/supabase-server";
 import { getAllStories } from "@/lib/news";
-import { LEAN_META } from "@/lib/feeds";
+import { FEEDS, type Lean } from "@/lib/feeds";
 
 export const dynamic = "force-dynamic";
 
@@ -26,9 +26,9 @@ type Row = {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; n?: string; cat?: string }>;
+  searchParams: Promise<{ q?: string; n?: string; cat?: string; lean?: string }>;
 }) {
-  const { q, n, cat } = await searchParams;
+  const { q, n, cat, lean } = await searchParams;
   const asked = Math.floor(Number(n));
   const limit = Number.isFinite(asked)
     ? Math.min(MAX, Math.max(PAGE, Math.ceil(asked / PAGE) * PAGE))
@@ -57,6 +57,11 @@ export default async function HistoryPage({
   // Map reads still in the live feed back to their in-app article page (+ image).
   const stories = await getAllStories();
   const live = new Map(stories.map((s) => [s.link, s]));
+  // Lean, same rule as /saved: the live story's lean, else the outlet name
+  // matched against the rated roster, else honestly "unrated".
+  const leanByName = new Map(
+    FEEDS.map((f) => [f.name.toLowerCase(), f.lean] as const),
+  );
   const items: HistoryItem[] = rows.map((r) => {
     const s = live.get(r.link);
     return {
@@ -68,9 +73,10 @@ export default async function HistoryPage({
       href: s ? `/article/${s.id}` : r.link || "/",
       external: !s,
       imageUrl: s?.imageUrl ?? null,
-      lean: s
-        ? { label: LEAN_META[s.lean].label, color: LEAN_META[s.lean].color }
-        : null,
+      lean:
+        s?.lean ??
+        leanByName.get((r.source ?? "").toLowerCase()) ??
+        ("unrated" as Lean),
       storyId: s?.id ?? null,
     };
   });
@@ -114,6 +120,7 @@ export default async function HistoryPage({
           savedLinks={savedLinks}
           initialQuery={typeof q === "string" ? q : null}
           initialCategory={typeof cat === "string" ? cat : null}
+          initialLean={typeof lean === "string" ? lean : null}
           total={Math.max(count ?? 0, rows.length)}
           moreHref={hasMore ? `/history?n=${limit + PAGE}` : null}
           maxLimit={MAX}
