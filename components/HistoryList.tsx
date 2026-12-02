@@ -19,6 +19,12 @@ import {
   type CategoryChip,
 } from "@/components/FilterChipRows";
 
+export type HistorySort = "newest" | "oldest";
+const SORTS: { key: HistorySort; label: string; title: string }[] = [
+  { key: "newest", label: "Newest read", title: "Most recently opened first" },
+  { key: "oldest", label: "Oldest read", title: "Your earliest reads first" },
+];
+
 export type HistoryItem = {
   link: string;
   title: string | null;
@@ -46,6 +52,7 @@ export default function HistoryList({
   moreHref = null,
   total,
   maxLimit = 1200,
+  sort = "newest",
 }: {
   items: HistoryItem[];
   userId: string;
@@ -63,6 +70,8 @@ export default function HistoryList({
   total?: number;
   /** Largest `?n=` the page accepts; "Search all" asks for it. */
   maxLimit?: number;
+  /** Server-applied order (`?sort=`); chips link to the other order. */
+  sort?: HistorySort;
 }) {
   const saved = new Set(savedLinks);
   // Same remembered "Hide opinion" choice as the rest of the site.
@@ -145,6 +154,17 @@ export default function HistoryList({
     return `${path}?${p.toString()}`;
   };
   const moreLink = moreHref ? withQuery(moreHref) : null;
+  // Sort chips are links: the order changes which rows the server loads.
+  // They keep the search and chip filters and start back at the first page.
+  const sortHref = (key: HistorySort) => {
+    const p = new URLSearchParams();
+    if (key !== "newest") p.set("sort", key);
+    if (terms.length) p.set("q", query);
+    if (category !== "all") p.set("cat", category);
+    if (lean !== "all") p.set("lean", lean);
+    const str = p.toString();
+    return `/history${str ? `?${str}` : ""}`;
+  };
   // A search only sees loaded rows; when more history exists, offer to load
   // it all (up to `maxLimit`) so the search covers everything.
   const searchAllLink =
@@ -162,7 +182,35 @@ export default function HistoryList({
   return (
     <>
       {items.length > 1 && (
-        <div className="mt-6">
+        <div
+          className="mt-6 flex flex-wrap items-center gap-1.5 text-xs"
+          role="group"
+          aria-label="Sort reading history"
+        >
+          <span className="mr-1 text-slate-500">Sort:</span>
+          {SORTS.map((o) => {
+            const active = sort === o.key;
+            return (
+              <Link
+                key={o.key}
+                href={sortHref(o.key)}
+                scroll={false}
+                aria-current={active ? "true" : undefined}
+                title={o.title}
+                className={`rounded-full border px-2.5 py-1 transition ${
+                  active
+                    ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
+                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+                }`}
+              >
+                {o.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+      {items.length > 1 && (
+        <div className="mt-3">
           <label htmlFor="history-search" className="sr-only">
             Search your reading history
           </label>

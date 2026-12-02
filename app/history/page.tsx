@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import SiteHeader from "@/components/SiteHeader";
-import HistoryList, { type HistoryItem } from "@/components/HistoryList";
+import HistoryList, {
+  type HistoryItem,
+  type HistorySort,
+} from "@/components/HistoryList";
 import { getUser, getServerSupabase } from "@/lib/supabase-server";
 import { getAllStories } from "@/lib/news";
 import { FEEDS, type Lean } from "@/lib/feeds";
@@ -26,9 +29,18 @@ type Row = {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; n?: string; cat?: string; lean?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    n?: string;
+    cat?: string;
+    lean?: string;
+    sort?: string;
+  }>;
 }) {
-  const { q, n, cat, lean } = await searchParams;
+  const { q, n, cat, lean, sort: sortParam } = await searchParams;
+  // "oldest" flips the viewed_at order server-side, so Load more pages
+  // through the earliest reads first (same pattern as /saved).
+  const sort: HistorySort = sortParam === "oldest" ? "oldest" : "newest";
   const asked = Math.floor(Number(n));
   const limit = Number.isFinite(asked)
     ? Math.min(MAX, Math.max(PAGE, Math.ceil(asked / PAGE) * PAGE))
@@ -44,7 +56,7 @@ export default async function HistoryPage({
       .from("reading_history")
       .select("link,title,source,category,viewed_at")
       .eq("user_id", user.id)
-      .order("viewed_at", { ascending: false })
+      .order("viewed_at", { ascending: sort === "oldest" })
       .limit(limit + 1),
     sb
       .from("reading_history")
@@ -96,6 +108,9 @@ export default async function HistoryPage({
     for (const row of savedRows ?? []) savedLinks.push(row.link as string);
   }
 
+  const moreQuery = new URLSearchParams({ n: String(limit + PAGE) });
+  if (sort !== "newest") moreQuery.set("sort", sort);
+
   return (
     <div className="min-h-screen text-slate-200">
       <SiteHeader />
@@ -111,7 +126,8 @@ export default async function HistoryPage({
           Reading <span className="aurora-text italic">history</span>
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Everything you&apos;ve opened, newest first.
+          Everything you&apos;ve opened, {sort === "oldest" ? "oldest" : "newest"}{" "}
+          first.
         </p>
 
         <HistoryList
@@ -122,7 +138,8 @@ export default async function HistoryPage({
           initialCategory={typeof cat === "string" ? cat : null}
           initialLean={typeof lean === "string" ? lean : null}
           total={Math.max(count ?? 0, rows.length)}
-          moreHref={hasMore ? `/history?n=${limit + PAGE}` : null}
+          moreHref={hasMore ? `/history?${moreQuery}` : null}
+          sort={sort}
           maxLimit={MAX}
         />
       </main>
