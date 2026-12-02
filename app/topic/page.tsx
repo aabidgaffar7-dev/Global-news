@@ -21,6 +21,14 @@ export default async function TopicsPage() {
     window: 200,
   });
 
+  // Wider word list for the search box's suggestions: every headline word in
+  // the same window (even single-outlet ones), most-covered first.
+  const suggestions = trendingTopics(stories, {
+    limit: 400,
+    minOutlets: 1,
+    window: 200,
+  });
+
   // Lean mix of the stories behind each topic, for the mini bars.
   const recent = stories.slice(0, 200);
   const mixes = new Map<string, Map<Lean, number>>();
@@ -49,7 +57,7 @@ export default async function TopicsPage() {
           Words that more than one outlet is headlining right now, ranked by how
           many different outlets use them.
         </p>
-        <TopicSearch />
+        <TopicSearch suggestions={suggestions} />
         {topics.length > 0 ? (
           <ul className="mt-6 flex flex-wrap gap-2">
             {topics.map((t) => (
