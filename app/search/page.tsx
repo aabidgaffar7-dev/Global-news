@@ -1,6 +1,9 @@
 import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
 import SearchResults from "@/components/SearchResults";
+import SearchBox from "@/components/SearchBox";
+import { trendingTopics } from "@/lib/compare";
+import { FEEDS } from "@/lib/feeds";
 import { getAllStories } from "@/lib/news";
 import { searchWeb, gnewsEnabled } from "@/lib/gnews";
 
@@ -49,19 +52,12 @@ export default async function SearchPage({
           ← Back to Home
         </Link>
 
-        <form
-          action="/search"
-          className="mt-5 flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-5 py-3 focus-within:border-cyan-400/40"
-        >
-          <span className="text-slate-500">🔍</span>
-          <input
-            type="text"
-            name="q"
-            defaultValue={query}
-            placeholder="Search locations, news sources, articles..."
-            className="w-full bg-transparent text-sm text-slate-200 outline-none placeholder:text-slate-500"
-          />
-        </form>
+        <SearchBox
+          key={query}
+          initialQuery={query}
+          words={trendingTopics(all, { limit: 400, minOutlets: 1, window: 200 })}
+          outlets={FEEDS.map((f) => f.name)}
+        />
 
         {query ? (
           <SearchResults

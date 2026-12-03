@@ -17,7 +17,7 @@ export const getServerSupabase = cache(async () => {
         return cookieStore.getAll();
       },
       setAll(cookiesToSet) {
-        // Server Components can't set cookies — the middleware refreshes them.
+        // Server Components can't set cookies — proxy.ts refreshes them.
         try {
           for (const { name, value, options } of cookiesToSet) {
             cookieStore.set(name, value, options);

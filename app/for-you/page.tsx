@@ -1,7 +1,12 @@
 import Link from "next/link";
+import OpinionTag from "@/components/OpinionTag";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { isOpinion } from "@/lib/compare";
+import { OPINION_COOKIE, resolveOpinion } from "@/lib/opinion";
 import SiteHeader from "@/components/SiteHeader";
 import StoryImage from "@/components/StoryImage";
+import SaveButton from "@/components/SaveButton";
 import { getUser, getServerSupabase } from "@/lib/supabase-server";
 import { getAllStories, type Story } from "@/lib/news";
 import { CATEGORY_META, type Category } from "@/lib/categories";
@@ -11,9 +16,18 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "For You" };
 
-export default async function ForYouPage() {
+export default async function ForYouPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ opinion?: string }>;
+}) {
   const user = await getUser();
   if (!user) redirect("/login");
+  const { opinion } = await searchParams;
+  const { hide: hideOpinion, paramFor: opinionParam } = resolveOpinion(
+    opinion,
+    (await cookies()).get(OPINION_COOKIE)?.value,
+  );
 
   const sb = await getServerSupabase();
   // Recent reads are the interest signal (old stories aren't in the live feed
@@ -37,7 +51,16 @@ export default async function ForYouPage() {
   const hasInterests = interests.length > 0;
 
   const stories = await getAllStories();
-  const unread = stories.filter((s) => !readLinks.has(s.link));
+  const unreadAll = stories.filter((s) => !readLinks.has(s.link));
+  // Same "Hide opinion" choice as the rest of the site (cookie, URL wins).
+  const hasOpinion = unreadAll.some(isOpinion);
+  const unread = hideOpinion
+    ? unreadAll.filter((s) => !isOpinion(s))
+    : unreadAll;
+  const opinionToggle = (() => {
+    const op = opinionParam(!hideOpinion);
+    return op ? `/for-you?opinion=${op}` : "/for-you";
+  })();
 
   // Interleave recommendations across the reader's top categories (round-
   // robin, so one dominant interest can't monopolize all 9 slots), and
@@ -78,6 +101,21 @@ export default async function ForYouPage() {
       (s) => !counts.has(s.category) && !picks.includes(s),
     );
     if (discover) recommendations.push({ story: discover, discover: true });
+  }
+
+  // Per-user page already, so the reader's saved state for every card loads
+  // here in one query. Resilient if the `saved` table is missing.
+  const savedLinks = new Set<string>();
+  if (recommendations.length > 0) {
+    const { data: savedRows } = await sb
+      .from("saved")
+      .select("link")
+      .eq("user_id", user.id)
+      .in(
+        "link",
+        recommendations.map((r) => r.story.link),
+      );
+    for (const row of savedRows ?? []) savedLinks.add(row.link as string);
   }
 
   // Honest metrics: profile strength = how much reading data we have (not a
@@ -157,30 +195,44 @@ export default async function ForYouPage() {
                 const meta = CATEGORY_META[cat as Category];
                 const pct = Math.round((count / totalRead) * 100);
                 return (
-                  <InterestRing
-                    key={cat}
-                    meta={meta}
-                    pct={pct}
-                    count={count}
-                  />
+                  <InterestRing key={cat} meta={meta} pct={pct} count={count} />
                 );
               })}
             </div>
           </>
         )}
 
-        <h2 className="font-display mt-12 text-xl font-medium text-[#ece8e1]">
-          {totalRead === 0 ? (
-            <>
-              Popular <span className="aurora-text italic">Now</span>
-            </>
-          ) : (
-            <>
-              Personalized{" "}
-              <span className="aurora-text italic">Recommendations</span>
-            </>
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-medium text-[#ece8e1]">
+            {totalRead === 0 ? (
+              <>
+                Popular <span className="aurora-text italic">Now</span>
+              </>
+            ) : (
+              <>
+                Personalized{" "}
+                <span className="aurora-text italic">Recommendations</span>
+              </>
+            )}
+          </h2>
+          {(hasOpinion || hideOpinion) && (
+            <Link
+              href={opinionToggle}
+              className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                hideOpinion
+                  ? "border-transparent bg-white/10 text-white"
+                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+              }`}
+            >
+              {hideOpinion ? "✓ Opinion hidden" : "Hide opinion"}
+            </Link>
           )}
-        </h2>
+        </div>
+        {recommendations.length === 0 && (
+          <p className="glass mt-5 rounded-2xl p-8 text-center text-slate-400">
+            You&apos;re all caught up — nothing new to recommend right now.
+          </p>
+        )}
         <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {recommendations.map(({ story, discover }) => (
             <RecCard
@@ -199,6 +251,8 @@ export default async function ForYouPage() {
               }
               readCount={counts.get(story.category) ?? 0}
               discover={discover}
+              userId={user.id}
+              saved={savedLinks.has(story.link)}
             />
           ))}
         </div>
@@ -273,58 +327,86 @@ function RecCard({
   matchPct,
   readCount,
   discover = false,
+  userId,
+  saved,
 }: {
   story: Story;
   matchPct: number;
   readCount: number;
   discover?: boolean;
+  userId: string;
+  saved: boolean;
 }) {
   const cat = CATEGORY_META[story.category];
   return (
-    <Link
-      href={`/article/${story.id}`}
-      className="group glass flex flex-col overflow-hidden rounded-2xl transition hover:border-white/25 hover:bg-white/[0.05]"
-    >
-      <div className="relative h-36 w-full">
-        <StoryImage src={story.imageUrl} className="h-full w-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#07060f]/85 to-transparent" />
-        {discover ? (
-          <span className="aurora-bg absolute left-3 top-3 rounded-full px-2 py-0.5 text-[11px] font-medium text-[#07060f]">
-            ✦ Discover
-          </span>
-        ) : matchPct > 0 ? (
+    <div className="relative">
+      <Link
+        href={`/article/${story.id}`}
+        className="group glass flex h-full flex-col overflow-hidden rounded-2xl transition hover:border-white/25 hover:bg-white/[0.05]"
+      >
+        <div className="relative h-36 w-full">
+          <StoryImage
+            src={story.imageUrl}
+            className="h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07060f]/85 to-transparent" />
+          {discover ? (
+            <span className="aurora-bg absolute left-3 top-3 rounded-full px-2 py-0.5 text-[11px] font-medium text-[#07060f]">
+              ✦ Discover
+            </span>
+          ) : matchPct > 0 ? (
+            <span
+              className="absolute left-3 top-3 rounded-full px-2 py-0.5 text-[11px] font-medium text-[#07060f]"
+              style={{ background: "linear-gradient(90deg,#fbbf24,#f59e0b)" }}
+            >
+              ✦ {matchPct}% match
+            </span>
+          ) : null}
           <span
-            className="absolute left-3 top-3 rounded-full px-2 py-0.5 text-[11px] font-medium text-[#07060f]"
-            style={{ background: "linear-gradient(90deg,#fbbf24,#f59e0b)" }}
+            className="absolute right-3 top-3 rounded-full px-2 py-0.5 text-[11px] font-medium"
+            style={{ color: cat.color, background: "rgba(7,6,15,0.6)" }}
           >
-            ✦ {matchPct}% match
+            {cat.emoji} {cat.label}
           </span>
-        ) : null}
-        <span
-          className="absolute right-3 top-3 rounded-full px-2 py-0.5 text-[11px] font-medium"
-          style={{ color: cat.color, background: "rgba(7,6,15,0.6)" }}
-        >
-          {cat.emoji} {cat.label}
-        </span>
-      </div>
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="font-display line-clamp-2 font-medium text-[#ece8e1] group-hover:text-white">
-          {story.title}
-        </h3>
-        <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.03] p-2 text-[11px] text-slate-400">
-          <span className="font-medium text-cyan-300">Why:</span>{" "}
-          {discover
-            ? "broadening your mix — something outside your usual reads"
-            : readCount > 0
-              ? `interest in ${cat.label} (${readCount} read)`
-              : "trending globally"}
         </div>
-        <div className="mt-2 text-[11px] text-slate-500">
-          {story.source} ·{" "}
-          {storyPlace(story) ? `📍 ${storyPlace(story)} · ` : ""}
-          {timeAgo(story.publishedAt)}
+        <div className="flex flex-1 flex-col p-4">
+          <h3 className="font-display line-clamp-2 font-medium text-[#ece8e1] group-hover:text-white">
+            {story.title}
+          </h3>
+          <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.03] p-2 text-[11px] text-slate-400">
+            <span className="font-medium text-cyan-300">Why:</span>{" "}
+            {discover
+              ? "broadening your mix — something outside your usual reads"
+              : readCount > 0
+                ? `interest in ${cat.label} (${readCount} read)`
+                : "trending globally"}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 pr-16 text-[11px] text-slate-500">
+            <span>
+              {story.source} ·{" "}
+              {storyPlace(story) ? `📍 ${storyPlace(story)} · ` : ""}
+              {timeAgo(story.publishedAt)}
+            </span>
+            <OpinionTag story={story} />
+          </div>
         </div>
+      </Link>
+      {/* Outside the link so the star doesn't open the article. */}
+      <div className="absolute bottom-4 right-4 text-[11px]">
+        <SaveButton
+          compact
+          userId={userId}
+          initialSaved={saved}
+          story={{
+            storyId: story.id,
+            link: story.link,
+            title: story.title,
+            source: story.source,
+            category: story.category,
+            imageUrl: story.imageUrl,
+          }}
+        />
       </div>
-    </Link>
+    </div>
   );
 }
