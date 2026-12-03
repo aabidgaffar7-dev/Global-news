@@ -19,10 +19,15 @@ import {
   type CategoryChip,
 } from "@/components/FilterChipRows";
 
-export type HistorySort = "newest" | "oldest";
+export type HistorySort = "newest" | "oldest" | "live";
 const SORTS: { key: HistorySort; label: string; title: string }[] = [
   { key: "newest", label: "Newest read", title: "Most recently opened first" },
   { key: "oldest", label: "Oldest read", title: "Your earliest reads first" },
+  {
+    key: "live",
+    label: "Still live first",
+    title: "Reads still in the live feed (open in GlobeNews) first",
+  },
 ];
 
 export type HistoryItem = {
@@ -167,6 +172,7 @@ export default function HistoryList({
   };
   // A search only sees loaded rows; when more history exists, offer to load
   // it all (up to `maxLimit`) so the search covers everything.
+  const liveCount = items.filter((r) => !r.external).length;
   const searchAllLink =
     moreHref && filtered ? withQuery(moreHref, maxLimit) : null;
   const historyTotal = Math.max(items.length, total ?? 0);
@@ -203,7 +209,7 @@ export default function HistoryList({
                     : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
                 }`}
               >
-                {o.label}
+                {o.key === "live" ? `${o.label} · ${liveCount}` : o.label}
               </Link>
             );
           })}

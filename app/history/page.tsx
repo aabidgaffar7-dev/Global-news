@@ -40,7 +40,8 @@ export default async function HistoryPage({
   const { q, n, cat, lean, sort: sortParam } = await searchParams;
   // "oldest" flips the viewed_at order server-side, so Load more pages
   // through the earliest reads first (same pattern as /saved).
-  const sort: HistorySort = sortParam === "oldest" ? "oldest" : "newest";
+  const sort: HistorySort =
+    sortParam === "oldest" || sortParam === "live" ? sortParam : "newest";
   const asked = Math.floor(Number(n));
   const limit = Number.isFinite(asked)
     ? Math.min(MAX, Math.max(PAGE, Math.ceil(asked / PAGE) * PAGE))
@@ -74,7 +75,7 @@ export default async function HistoryPage({
   const leanByName = new Map(
     FEEDS.map((f) => [f.name.toLowerCase(), f.lean] as const),
   );
-  const items: HistoryItem[] = rows.map((r) => {
+  const mapped: HistoryItem[] = rows.map((r) => {
     const s = live.get(r.link);
     return {
       link: r.link,
@@ -92,6 +93,14 @@ export default async function HistoryPage({
       storyId: s?.id ?? null,
     };
   });
+
+  // "Still live first": reads still in the live feed (readable in-app, with
+  // discussion) float up, newest read first within each group. This reorders
+  // the loaded page; Load more brings in older reads (same as /saved).
+  const items =
+    sort === "live"
+      ? [...mapped.filter((i) => !i.external), ...mapped.filter((i) => i.external)]
+      : mapped;
 
   // Which of these reads the reader already saved: one query for the page.
   // Resilient if the `saved` table is missing (stars just start empty).
@@ -126,8 +135,9 @@ export default async function HistoryPage({
           Reading <span className="aurora-text italic">history</span>
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Everything you&apos;ve opened, {sort === "oldest" ? "oldest" : "newest"}{" "}
-          first.
+          {sort === "live"
+            ? "Everything you've opened, reads still in the live feed first."
+            : `Everything you've opened, ${sort === "oldest" ? "oldest" : "newest"} first.`}
         </p>
 
         <HistoryList
