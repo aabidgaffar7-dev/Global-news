@@ -29,6 +29,10 @@ export default async function SearchPage({
     query ? searchWeb(query) : Promise.resolve([]),
   ]);
 
+  // Empty page: offer what the front page is talking about right now.
+  let trending = query ? [] : trendingTopics(all);
+  if (!query && trending.length < 4) trending = trendingTopics(all, { minOutlets: 2 });
+
   const rss = query
     ? all.filter((s) =>
         [s.title, s.summary, s.source, s.city, s.country, s.category]
@@ -66,9 +70,34 @@ export default async function SearchPage({
             webEnabled={gnewsEnabled}
           />
         ) : (
-          <h1 className="font-display mt-8 text-2xl font-medium text-white">
-            Search the hub
-          </h1>
+          <>
+            <h1 className="font-display mt-8 text-2xl font-medium text-white">
+              Search the hub
+            </h1>
+            {trending.length > 0 && (
+              <nav
+                aria-label="Trending now"
+                className="mt-4 flex flex-wrap items-center gap-2"
+              >
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Trending now
+                </span>
+                {trending.map((t) => (
+                  <Link
+                    key={t.word}
+                    href={`/search?q=${encodeURIComponent(t.word)}`}
+                    title={`${t.outlets} outlets have this in a headline`}
+                    className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-sm capitalize text-slate-300 transition hover:bg-white/[0.07]"
+                  >
+                    {t.word}
+                  </Link>
+                ))}
+                <Link href="/topic" className="text-sm text-cyan-300 hover:underline">
+                  All topics
+                </Link>
+              </nav>
+            )}
+          </>
         )}
       </main>
     </div>
