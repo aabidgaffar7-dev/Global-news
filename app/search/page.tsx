@@ -2,6 +2,7 @@ import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
 import SearchResults from "@/components/SearchResults";
 import SearchBox from "@/components/SearchBox";
+import RecentSearches, { RememberSearch } from "@/components/RecentSearches";
 import { trendingTopics } from "@/lib/compare";
 import { FEEDS } from "@/lib/feeds";
 import { getAllStories } from "@/lib/news";
@@ -64,11 +65,14 @@ export default async function SearchPage({
         />
 
         {query ? (
-          <SearchResults
-            results={results}
-            query={query}
-            webEnabled={gnewsEnabled}
-          />
+          <>
+            <RememberSearch query={query} />
+            <SearchResults
+              results={results}
+              query={query}
+              webEnabled={gnewsEnabled}
+            />
+          </>
         ) : (
           <>
             <h1 className="font-display mt-8 text-2xl font-medium text-white">
@@ -97,6 +101,7 @@ export default async function SearchPage({
                 </Link>
               </nav>
             )}
+            <RecentSearches />
           </>
         )}
       </main>
