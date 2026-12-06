@@ -42,6 +42,11 @@ export default async function SearchPage({
       )
     : [];
 
+  // Request time, so the results' "Last 24 hours" chip matches what was fetched.
+  // Server component, runs once per request; the purity rule targets client re-renders.
+  // eslint-disable-next-line react-hooks/purity
+  const now = Date.now();
+
   // Merge curated feeds with the wider web, de-duplicated by link.
   const seen = new Set(rss.map((s) => s.link));
   const results = [...rss, ...web.filter((w) => !seen.has(w.link))];
@@ -71,6 +76,7 @@ export default async function SearchPage({
               results={results}
               query={query}
               webEnabled={gnewsEnabled}
+              now={now}
             />
           </>
         ) : (

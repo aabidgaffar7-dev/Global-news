@@ -12,21 +12,38 @@ import SaveButton from "@/components/SaveButton";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { supabaseEnabled } from "@/lib/supabase";
 import { useHideOpinion } from "@/lib/opinion-client";
+import { useUrlParams } from "@/lib/url-state-client";
 import type { Story } from "@/lib/news";
 
 type SourceFilter = "all" | "feeds" | "web";
 // null while loading (stars stay hidden so they never flash the wrong state).
 type SavedState = { userId: string | null; links: Set<string> } | null;
 type Sort = "relevant" | "latest";
+type TimeWindow = "any" | "24h" | "week";
+
+const TIME_WINDOWS: { key: Exclude<TimeWindow, "any">; label: string; hours: number }[] = [
+  { key: "24h", label: "Last 24 hours", hours: 24 },
+  { key: "week", label: "This week", hours: 24 * 7 },
+];
+
+function inWindow(s: Story, t: TimeWindow, now: number) {
+  if (t === "any") return true;
+  const h = (now - new Date(s.publishedAt).getTime()) / 3_600_000;
+  // Unknown dates count as outside any window.
+  return Number.isFinite(h) && h <= TIME_WINDOWS.find((w) => w.key === t)!.hours;
+}
 
 export default function SearchResults({
   results,
   query,
   webEnabled,
+  now,
 }: {
   results: Story[];
   query: string;
   webEnabled: boolean;
+  /** Server time the results were gathered, so "Last 24 hours" is stable. */
+  now: number;
 }) {
   const [cat, setCat] = useState<Category | "all">("all");
   const [lean, setLean] = useState<Lean | "all">("all");
@@ -35,6 +52,14 @@ export default function SearchResults({
   const [sort, setSort] = useState<Sort>("relevant");
   const [hideOpinion, setHideOpinion] = useHideOpinion();
   const [saved, setSaved] = useState<SavedState>(null);
+  // Time window lives in the URL (?time=24h|week) so a narrowed search can be
+  // shared; the server never reads it, so the page stays as cached as before.
+  const [params, setParams] = useUrlParams();
+  const urlTime = params.get("time");
+  const time: TimeWindow =
+    urlTime === "24h" || urlTime === "week" ? urlTime : "any";
+  const setTime = (t: TimeWindow) =>
+    setParams({ time: t === "any" ? null : t });
   const opinionCount = useMemo(
     () => results.filter((r) => isOpinion(r)).length,
     [results],
@@ -89,6 +114,7 @@ export default function SearchResults({
         (lean === "all" || r.lean === lean) &&
         (region === "all" || regionOf(r.country) === region) &&
         (!hideOpinion || !isOpinion(r)) &&
+        inWindow(r, time, now) &&
         (src === "all" ||
           (src === "web" ? r.sourceId === "gnews" : r.sourceId !== "gnews")),
     );
@@ -99,7 +125,30 @@ export default function SearchResults({
       );
     }
     return list;
-  }, [results, cat, lean, region, src, sort, hideOpinion]);
+  }, [results, cat, lean, region, src, sort, hideOpinion, time, now]);
+
+  // Counts follow every other filter, so each chip says what tapping it shows.
+  const timeCounts = useMemo(() => {
+    const base = results.filter(
+      (r) =>
+        (cat === "all" || r.category === cat) &&
+        (lean === "all" || r.lean === lean) &&
+        (region === "all" || regionOf(r.country) === region) &&
+        (!hideOpinion || !isOpinion(r)) &&
+        (src === "all" ||
+          (src === "web" ? r.sourceId === "gnews" : r.sourceId !== "gnews")),
+    );
+    return {
+      any: base.length,
+      "24h": base.filter((r) => inWindow(r, "24h", now)).length,
+      week: base.filter((r) => inWindow(r, "week", now)).length,
+    };
+  }, [results, cat, lean, region, src, hideOpinion, now]);
+  // Only offer the row when a window would actually narrow things (or one is on).
+  const showTime =
+    time !== "any" ||
+    timeCounts["24h"] < timeCounts.any ||
+    timeCounts.week < timeCounts.any;
 
   return (
     <>
@@ -140,6 +189,22 @@ export default function SearchResults({
                   onClick={() => setCat(c)}
                 >
                   {CATEGORY_META[c]?.emoji} {CATEGORY_META[c]?.label ?? c}
+                </Chip>
+              ))}
+            </Facets>
+          )}
+          {showTime && (
+            <Facets>
+              <Chip active={time === "any"} onClick={() => setTime("any")}>
+                Any time · {timeCounts.any}
+              </Chip>
+              {TIME_WINDOWS.map((w) => (
+                <Chip
+                  key={w.key}
+                  active={time === w.key}
+                  onClick={() => setTime(w.key)}
+                >
+                  🕒 {w.label} · {timeCounts[w.key]}
                 </Chip>
               ))}
             </Facets>
@@ -215,6 +280,18 @@ export default function SearchResults({
           {results.length === 0
             ? "No stories matched. Try a country, city, source, or topic."
             : "No stories match these filters."}
+          {results.length > 0 && time !== "any" && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() => setTime("any")}
+                className="text-cyan-300 hover:underline"
+              >
+                Show any time
+              </button>
+            </>
+          )}
         </p>
       ) : (
         <ul className="mt-4 space-y-3">
