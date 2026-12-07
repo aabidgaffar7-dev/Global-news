@@ -9,6 +9,7 @@ import { storyPlace, timeAgo } from "@/lib/format";
 import { isOpinion } from "@/lib/compare";
 import OpinionTag from "@/components/OpinionTag";
 import SaveButton from "@/components/SaveButton";
+import CopyViewLink from "@/components/CopyViewLink";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { supabaseEnabled } from "@/lib/supabase";
 import { useHideOpinion } from "@/lib/opinion-client";
@@ -170,6 +171,15 @@ export default function SearchResults({
       week: base.filter((r) => inWindow(r, "week", now)).length,
     };
   }, [results, cat, lean, region, src, hideOpinion, now]);
+  // Any URL filter on (Hide opinion is a cookie and stays as the reader set it).
+  const chipFiltered =
+    cat !== "all" ||
+    lean !== "all" ||
+    region !== "all" ||
+    src !== "all" ||
+    time !== "any";
+  const clearFilters = () =>
+    setParams({ cat: null, lean: null, region: null, src: null, time: null });
   // Only offer the row when a window would actually narrow things (or one is on).
   const showTime =
     time !== "any" ||
@@ -301,6 +311,26 @@ export default function SearchResults({
         </div>
       )}
 
+      {results.length > 0 && (chipFiltered || sort === "latest") && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          {chipFiltered && (
+            <>
+              <span>
+                Showing {filtered.length} of {results.length} results
+              </span>
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-slate-300 transition hover:bg-white/[0.07]"
+              >
+                ✕ Clear filters
+              </button>
+            </>
+          )}
+          <CopyViewLink />
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <p className="mt-6 text-slate-400">
           {results.length === 0
@@ -315,6 +345,18 @@ export default function SearchResults({
                 className="text-cyan-300 hover:underline"
               >
                 Show any time
+              </button>
+            </>
+          )}
+          {results.length > 0 && chipFiltered && (
+            <>
+              {time !== "any" ? " or " : " "}
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-cyan-300 hover:underline"
+              >
+                {time !== "any" ? "clear all filters" : "Clear filters"}
               </button>
             </>
           )}
