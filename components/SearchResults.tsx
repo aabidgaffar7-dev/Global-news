@@ -45,21 +45,42 @@ export default function SearchResults({
   /** Server time the results were gathered, so "Last 24 hours" is stable. */
   now: number;
 }) {
-  const [cat, setCat] = useState<Category | "all">("all");
-  const [lean, setLean] = useState<Lean | "all">("all");
-  const [region, setRegion] = useState<string>("all");
-  const [src, setSrc] = useState<SourceFilter>("all");
-  const [sort, setSort] = useState<Sort>("relevant");
   const [hideOpinion, setHideOpinion] = useHideOpinion();
   const [saved, setSaved] = useState<SavedState>(null);
-  // Time window lives in the URL (?time=24h|week) so a narrowed search can be
-  // shared; the server never reads it, so the page stays as cached as before.
+  // Every filter lives in the URL (?time=&cat=&lean=&region=&src=&sort=) so a
+  // narrowed search can be shared or bookmarked; the server never reads them,
+  // so the page stays as cached as before. Unknown values fall back to "all".
   const [params, setParams] = useUrlParams();
   const urlTime = params.get("time");
   const time: TimeWindow =
     urlTime === "24h" || urlTime === "week" ? urlTime : "any";
+  const urlCat = params.get("cat");
+  const cat: Category | "all" =
+    urlCat && Object.hasOwn(CATEGORY_META, urlCat) ? (urlCat as Category) : "all";
+  const urlLean = params.get("lean");
+  const lean: Lean | "all" =
+    urlLean && Object.hasOwn(LEAN_META, urlLean) ? (urlLean as Lean) : "all";
+  const urlRegion = params.get("region");
+  const region: string =
+    urlRegion && (REGIONS as readonly string[]).includes(urlRegion)
+      ? urlRegion
+      : "all";
+  const urlSrc = params.get("src");
+  const src: SourceFilter =
+    urlSrc === "feeds" || urlSrc === "web" ? urlSrc : "all";
+  const sort: Sort = params.get("sort") === "latest" ? "latest" : "relevant";
   const setTime = (t: TimeWindow) =>
     setParams({ time: t === "any" ? null : t });
+  const setCat = (c: Category | "all") =>
+    setParams({ cat: c === "all" ? null : c });
+  const setLean = (l: Lean | "all") =>
+    setParams({ lean: l === "all" ? null : l });
+  const setRegion = (r: string) =>
+    setParams({ region: r === "all" ? null : r });
+  const setSrc = (v: SourceFilter) =>
+    setParams({ src: v === "all" ? null : v });
+  const setSort = (v: Sort) =>
+    setParams({ sort: v === "latest" ? "latest" : null });
   const opinionCount = useMemo(
     () => results.filter((r) => isOpinion(r)).length,
     [results],
@@ -92,18 +113,23 @@ export default function SearchResults({
     };
   }, []);
 
-  const cats = useMemo(
-    () => [...new Set(results.map((r) => r.category))],
-    [results],
-  );
-  const leans = useMemo(
-    () => [...new Set(results.map((r) => r.lean))],
-    [results],
-  );
+  // An active filter from a shared link keeps its chip even when no result
+  // has that value, so the reader can see why the list is empty.
+  const cats = useMemo(() => {
+    const present = new Set(results.map((r) => r.category));
+    if (cat !== "all") present.add(cat);
+    return [...present];
+  }, [results, cat]);
+  const leans = useMemo(() => {
+    const present = new Set(results.map((r) => r.lean));
+    if (lean !== "all") present.add(lean);
+    return [...present];
+  }, [results, lean]);
   const regions = useMemo(() => {
     const present = new Set(results.map((r) => regionOf(r.country)));
+    if (region !== "all") present.add(region);
     return REGIONS.filter((r) => present.has(r));
-  }, [results]);
+  }, [results, region]);
   const hasWeb = results.some((r) => r.sourceId === "gnews");
   const hasFeeds = results.some((r) => r.sourceId !== "gnews");
 
@@ -163,7 +189,7 @@ export default function SearchResults({
 
       {results.length > 0 && (
         <div className="mt-4 space-y-2">
-          {hasWeb && hasFeeds && (
+          {((hasWeb && hasFeeds) || src !== "all") && (
             <Facets>
               <Chip active={src === "all"} onClick={() => setSrc("all")}>
                 All sources
@@ -176,7 +202,7 @@ export default function SearchResults({
               </Chip>
             </Facets>
           )}
-          {cats.length > 1 && (
+          {(cats.length > 1 || cat !== "all") && (
             <Facets>
               <Chip active={cat === "all"} onClick={() => setCat("all")}>
                 All topics
@@ -209,7 +235,7 @@ export default function SearchResults({
               ))}
             </Facets>
           )}
-          {regions.length > 1 && (
+          {(regions.length > 1 || region !== "all") && (
             <Facets>
               <Chip active={region === "all"} onClick={() => setRegion("all")}>
                 All regions
@@ -226,7 +252,7 @@ export default function SearchResults({
             </Facets>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {leans.length > 1 ? (
+            {leans.length > 1 || lean !== "all" ? (
               <Facets>
                 <Chip active={lean === "all"} onClick={() => setLean("all")}>
                   Any lean
