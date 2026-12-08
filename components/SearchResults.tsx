@@ -27,6 +27,42 @@ const TIME_WINDOWS: { key: Exclude<TimeWindow, "any">; label: string; hours: num
   { key: "week", label: "This week", hours: 24 * 7 },
 ];
 
+// Highlight the searched text where it starts a word (so "us" marks "US" and
+// "used" but not "because"). Multi-word queries also mark each word of 3+
+// letters. Returns null when there's nothing to mark.
+function highlightPattern(query: string): RegExp | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  const words = q.split(/\s+/).filter((w) => w.length >= 3);
+  const terms = [...new Set([q, ...words])].sort((a, b) => b.length - a.length);
+  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join("|")})`, "giu");
+}
+
+// Plain React text nodes and <mark>s: no HTML from the feed is ever injected.
+function Highlight({ text, pattern }: { text: string; pattern: RegExp | null }) {
+  if (!pattern) return <>{text}</>;
+  // split() with one capture group puts the matches at the odd indexes.
+  const parts = text.split(pattern);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark
+            key={i}
+            className="rounded-sm bg-cyan-400/20 px-0.5 text-inherit"
+          >
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 function inWindow(s: Story, t: TimeWindow, now: number) {
   if (t === "any") return true;
   const h = (now - new Date(s.publishedAt).getTime()) / 3_600_000;
@@ -82,6 +118,7 @@ export default function SearchResults({
     setParams({ src: v === "all" ? null : v });
   const setSort = (v: Sort) =>
     setParams({ sort: v === "latest" ? "latest" : null });
+  const pattern = useMemo(() => highlightPattern(query), [query]);
   const opinionCount = useMemo(
     () => results.filter((r) => isOpinion(r)).length,
     [results],
@@ -367,6 +404,7 @@ export default function SearchResults({
             <ResultRow
               key={story.id}
               story={story}
+              pattern={pattern}
               saved={saved}
               onSavedChange={(link, on) =>
                 setSaved((prev) => {
@@ -433,10 +471,12 @@ function Chip({
 
 function ResultRow({
   story,
+  pattern,
   saved,
   onSavedChange,
 }: {
   story: Story;
+  pattern: RegExp | null;
   saved: SavedState;
   // Keeps the page's saved set current, so a row that is filtered out and
   // back in shows the right star.
@@ -454,11 +494,11 @@ function ResultRow({
             saved ? "pr-20" : ""
           }`}
         >
-          {story.title}
+          <Highlight text={story.title} pattern={pattern} />
         </h2>
         {story.summary && (
           <p className="mt-1 line-clamp-2 text-sm text-slate-400">
-            {story.summary}
+            <Highlight text={story.summary} pattern={pattern} />
           </p>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
