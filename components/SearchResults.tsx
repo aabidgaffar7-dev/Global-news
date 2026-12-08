@@ -10,6 +10,7 @@ import { isOpinion } from "@/lib/compare";
 import OpinionTag from "@/components/OpinionTag";
 import SaveButton from "@/components/SaveButton";
 import CopyViewLink from "@/components/CopyViewLink";
+import TrendingLeanBar from "@/components/TrendingLeanBar";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { supabaseEnabled } from "@/lib/supabase";
 import { useHideOpinion } from "@/lib/opinion-client";
@@ -191,6 +192,24 @@ export default function SearchResults({
     return list;
   }, [results, cat, lean, region, src, sort, hideOpinion, time, now]);
 
+  // Lean mix of what the other filters leave, ignoring the lean chip itself, so
+  // the bar keeps showing whose coverage the reader is choosing between.
+  const mixLeans = useMemo(
+    () =>
+      results
+        .filter(
+          (r) =>
+            (cat === "all" || r.category === cat) &&
+            (region === "all" || regionOf(r.country) === region) &&
+            (!hideOpinion || !isOpinion(r)) &&
+            inWindow(r, time, now) &&
+            (src === "all" ||
+              (src === "web" ? r.sourceId === "gnews" : r.sourceId !== "gnews")),
+        )
+        .map((r) => r.lean),
+    [results, cat, region, src, hideOpinion, time, now],
+  );
+
   // Counts follow every other filter, so each chip says what tapping it shows.
   const timeCounts = useMemo(() => {
     const base = results.filter(
@@ -346,6 +365,17 @@ export default function SearchResults({
             </div>
           </div>
         </div>
+      )}
+
+      {mixLeans.length >= 2 && (
+        <TrendingLeanBar
+          leans={mixLeans}
+          title="Whose coverage this is"
+          caption={`lean mix of ${mixLeans.length} result${mixLeans.length === 1 ? "" : "s"}${
+            lean !== "all" ? " (before the lean filter)" : ""
+          }`}
+          className="mt-4"
+        />
       )}
 
       {results.length > 0 && (chipFiltered || sort === "latest") && (
