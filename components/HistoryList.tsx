@@ -10,6 +10,7 @@ import { timeAgo } from "@/lib/format";
 import { isOpinion } from "@/lib/compare";
 import { useHideOpinion } from "@/lib/opinion-client";
 import { useUrlParams } from "@/lib/url-state-client";
+import { Highlight, substringPattern } from "@/lib/highlight";
 import { LEAN_META, LEAN_ORDER, type Lean } from "@/lib/feeds";
 import {
   CATEGORY_CHIPS,
@@ -118,6 +119,8 @@ export default function HistoryList({
     setParams({ q: null, cat: null, lean: null });
   };
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // Mark the searched words in each row, wherever they matched.
+  const mark = substringPattern(query);
   const queryOk = (r: HistoryItem) => {
     if (terms.length === 0) return true;
     const hay = `${r.title ?? ""} ${r.source ?? ""}`.toLowerCase();
@@ -358,7 +361,7 @@ export default function HistoryList({
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-display line-clamp-2 font-medium text-[#ece8e1] group-hover:text-white">
-                      {r.title}
+                      <Highlight text={r.title ?? ""} pattern={mark} />
                     </h3>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                       {cat && (
@@ -373,7 +376,7 @@ export default function HistoryList({
                         </span>
                       )}
                       <span className="font-medium text-slate-300">
-                        {r.source}
+                        <Highlight text={r.source ?? ""} pattern={mark} />
                       </span>
                       <span
                         className="rounded-full px-1.5 py-0.5"

@@ -11,6 +11,7 @@ import { isOpinion } from "@/lib/compare";
 import { useHideOpinion } from "@/lib/opinion-client";
 import { LEAN_META, LEAN_ORDER, type Lean } from "@/lib/feeds";
 import { useUrlParams } from "@/lib/url-state-client";
+import { Highlight, substringPattern } from "@/lib/highlight";
 import {
   CATEGORY_CHIPS,
   CategoryChipRow,
@@ -101,6 +102,8 @@ export default function SavedList({
     setParams({ q: v.trim() ? v : null });
   };
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // Mark the searched words in each row, wherever they matched.
+  const mark = substringPattern(query);
   const queryOk = (r: SavedItem) => {
     if (terms.length === 0) return true;
     const hay = `${r.title ?? ""} ${r.source ?? ""}`.toLowerCase();
@@ -374,7 +377,7 @@ export default function SavedList({
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-display line-clamp-2 font-medium text-[#ece8e1] group-hover:text-white">
-                      {r.title}
+                      <Highlight text={r.title ?? ""} pattern={mark} />
                     </h3>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
                       {cat && (
@@ -385,7 +388,9 @@ export default function SavedList({
                           {cat.emoji} {cat.label}
                         </span>
                       )}
-                      <span className="font-medium text-slate-300">{r.source}</span>
+                      <span className="font-medium text-slate-300">
+                        <Highlight text={r.source ?? ""} pattern={mark} />
+                      </span>
                       <span
                         className="rounded-full px-1.5 py-0.5"
                         style={{

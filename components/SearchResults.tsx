@@ -11,6 +11,7 @@ import OpinionTag from "@/components/OpinionTag";
 import SaveButton from "@/components/SaveButton";
 import CopyViewLink from "@/components/CopyViewLink";
 import TrendingLeanBar from "@/components/TrendingLeanBar";
+import { Highlight, highlightPattern } from "@/lib/highlight";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { supabaseEnabled } from "@/lib/supabase";
 import { useHideOpinion } from "@/lib/opinion-client";
@@ -27,42 +28,6 @@ const TIME_WINDOWS: { key: Exclude<TimeWindow, "any">; label: string; hours: num
   { key: "24h", label: "Last 24 hours", hours: 24 },
   { key: "week", label: "This week", hours: 24 * 7 },
 ];
-
-// Highlight the searched text where it starts a word (so "us" marks "US" and
-// "used" but not "because"). Multi-word queries also mark each word of 3+
-// letters. Returns null when there's nothing to mark.
-function highlightPattern(query: string): RegExp | null {
-  const q = query.trim().toLowerCase();
-  if (!q) return null;
-  const words = q.split(/\s+/).filter((w) => w.length >= 3);
-  const terms = [...new Set([q, ...words])].sort((a, b) => b.length - a.length);
-  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join("|")})`, "giu");
-}
-
-// Plain React text nodes and <mark>s: no HTML from the feed is ever injected.
-function Highlight({ text, pattern }: { text: string; pattern: RegExp | null }) {
-  if (!pattern) return <>{text}</>;
-  // split() with one capture group puts the matches at the odd indexes.
-  const parts = text.split(pattern);
-  if (parts.length === 1) return <>{text}</>;
-  return (
-    <>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          <mark
-            key={i}
-            className="rounded-sm bg-cyan-400/20 px-0.5 text-inherit"
-          >
-            {part}
-          </mark>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  );
-}
 
 function inWindow(s: Story, t: TimeWindow, now: number) {
   if (t === "any") return true;
