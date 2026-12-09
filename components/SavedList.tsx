@@ -56,6 +56,7 @@ export default function SavedList({
   initialQuery = null,
   sort = "newest",
   maxLimit = 1200,
+  initialLiveOnly = false,
 }: {
   userId: string;
   items: SavedItem[];
@@ -72,6 +73,8 @@ export default function SavedList({
   sort?: SavedSort;
   /** Largest `?n=` the page accepts; "Search all saved" asks for it. */
   maxLimit?: number;
+  /** `?live=1`: only articles still in the live feed. */
+  initialLiveOnly?: boolean;
 }) {
   // Removals are tracked as a set (not a copy of `items`) so "Load more",
   // which re-renders the page with more items, keeps this list in step
@@ -109,6 +112,13 @@ export default function SavedList({
     const hay = `${r.title ?? ""} ${r.source ?? ""}`.toLowerCase();
     return terms.every((t) => hay.includes(t));
   };
+  // "Live only": hide saves that have left the live feed (they open at the
+  // source instead). Kept in the URL as ?live=1 like the chips.
+  const [liveOnly, setLiveOnlyState] = useState(initialLiveOnly);
+  const setLiveOnly = (v: boolean) => {
+    setLiveOnlyState(v);
+    setParams({ live: v ? "1" : null });
+  };
   const setLean = (v: Lean | "all") => {
     setLeanState(v);
     setParams({ lean: v === "all" ? null : v });
@@ -121,7 +131,8 @@ export default function SavedList({
     setLeanState("all");
     setCategoryState("all");
     setQueryState("");
-    setParams({ lean: null, cat: null, q: null });
+    setLiveOnlyState(false);
+    setParams({ lean: null, cat: null, q: null, live: null });
   };
   // Sort chips are links: "oldest" changes which rows the server loads.
   // They keep the chip filters and start back at the first page.
@@ -131,6 +142,7 @@ export default function SavedList({
     if (lean !== "all") q.set("lean", lean);
     if (category !== "all") q.set("cat", category);
     if (terms.length) q.set("q", query);
+    if (liveOnly) q.set("live", "1");
     const str = q.toString();
     return `/saved${str ? `?${str}` : ""}`;
   };
@@ -144,19 +156,23 @@ export default function SavedList({
     if (lean !== "all") q.set("lean", lean);
     if (category !== "all") q.set("cat", category);
     if (terms.length) q.set("q", query);
+    if (liveOnly) q.set("live", "1");
     return `${path}?${q.toString()}`;
   };
   const moreLink = moreHref ? withFilters(moreHref) : null;
   // A search only sees loaded rows; when more saves exist, offer to load
   // them all (up to the page's `maxLimit`) so the search covers everything.
   const searchAllLink =
-    moreHref && terms.length ? withFilters(moreHref, maxLimit) : null;
+    moreHref && (terms.length || liveOnly)
+      ? withFilters(moreHref, maxLimit)
+      : null;
   const opinionCount = rows.filter((r) => isOpinion(asStory(r))).length;
   // Chip counts follow the opinion choice and the search box.
   const opinionOk = hideOpinion
     ? rows.filter((r) => !isOpinion(asStory(r)))
     : rows;
-  const afterOpinion = opinionOk.filter(queryOk);
+  const liveOk = (r: SavedItem) => !liveOnly || !r.external;
+  const afterOpinion = opinionOk.filter(queryOk).filter(liveOk);
   const leanOk = (r: SavedItem) => lean === "all" || r.lean === lean;
   const catOk = (r: SavedItem) => category === "all" || catOf(r) === category;
   // Each chip row's counts follow the opinion choice and the other row, so
@@ -168,13 +184,15 @@ export default function SavedList({
   for (const r of afterOpinion.filter(leanOk))
     catCounts.set(catOf(r), (catCounts.get(catOf(r)) ?? 0) + 1);
   const leans = LEAN_ORDER.filter((l) => leanCounts.has(l) || l === lean);
-  const cats = CATEGORY_CHIPS.filter(
-    (c) => catCounts.has(c) || c === category,
-  );
+  const cats = CATEGORY_CHIPS.filter((c) => catCounts.has(c) || c === category);
   const showLeanRow = new Set(rows.map((r) => r.lean)).size > 1;
   const showCatRow = new Set(rows.map(catOf)).size > 1;
   const visible = afterOpinion.filter((r) => leanOk(r) && catOk(r));
-  const filtered = lean !== "all" || category !== "all" || terms.length > 0;
+  const filtered =
+    lean !== "all" || category !== "all" || terms.length > 0 || liveOnly;
+  // Only worth offering when the loaded saves mix live and gone articles.
+  const liveToggleShown =
+    liveOnly || (liveCount > 0 && liveCount < rows.length);
   const savedTotal = Math.max(rows.length, (total ?? 0) - removed.size);
 
   async function remove(link: string) {
@@ -257,23 +275,40 @@ export default function SavedList({
           />
         </div>
       )}
-      {(opinionCount > 0 || hideOpinion) && (
+      {(opinionCount > 0 || hideOpinion || liveToggleShown) && (
         <div
           className={`${rows.length > 1 ? "mt-3" : "mt-6"} flex flex-wrap items-center gap-2 text-xs`}
         >
-          <button
-            type="button"
-            onClick={() => setHideOpinion(!hideOpinion)}
-            aria-pressed={hideOpinion}
-            title={`${opinionCount} saved opinion piece${opinionCount === 1 ? "" : "s"}`}
-            className={`rounded-full border px-2.5 py-1 transition ${
-              hideOpinion
-                ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
-                : "border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25"
-            }`}
-          >
-            {hideOpinion ? "✓ Opinion hidden" : "Hide opinion"}
-          </button>
+          {liveToggleShown && (
+            <button
+              type="button"
+              onClick={() => setLiveOnly(!liveOnly)}
+              aria-pressed={liveOnly}
+              title="Only show saved articles still in the live feed (they open in GlobeNews)"
+              className={`rounded-full border px-2.5 py-1 transition ${
+                liveOnly
+                  ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25"
+              }`}
+            >
+              {liveOnly ? "✓ Live only" : "Live only"} · {liveCount}
+            </button>
+          )}
+          {(opinionCount > 0 || hideOpinion) && (
+            <button
+              type="button"
+              onClick={() => setHideOpinion(!hideOpinion)}
+              aria-pressed={hideOpinion}
+              title={`${opinionCount} saved opinion piece${opinionCount === 1 ? "" : "s"}`}
+              className={`rounded-full border px-2.5 py-1 transition ${
+                hideOpinion
+                  ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25"
+              }`}
+            >
+              {hideOpinion ? "✓ Opinion hidden" : "Hide opinion"}
+            </button>
+          )}
           {hideOpinion && opinionCount > 0 && (
             <span className="text-slate-500">
               {opinionCount} opinion piece{opinionCount === 1 ? "" : "s"} hidden
@@ -324,6 +359,7 @@ export default function SavedList({
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
           No saved articles match{" "}
           {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "these filters"}
+          {liveOnly ? " still in the live feed" : ""}
           {hideOpinion ? " (opinion hidden)" : ""}
           {searchAllLink ? ` in the ${rows.length} loaded articles` : ""}.{" "}
           {searchAllLink ? (
@@ -360,7 +396,9 @@ export default function SavedList({
       ) : (
         <ul className="mt-6 space-y-3">
           {visible.map((r) => {
-            const cat = r.category ? CATEGORY_META[r.category as Category] : null;
+            const cat = r.category
+              ? CATEGORY_META[r.category as Category]
+              : null;
             return (
               <li key={r.link} className="group relative">
                 <Link
@@ -383,7 +421,10 @@ export default function SavedList({
                       {cat && (
                         <span
                           className="rounded-full px-1.5 py-0.5 font-medium"
-                          style={{ color: cat.color, background: `${cat.color}1a` }}
+                          style={{
+                            color: cat.color,
+                            background: `${cat.color}1a`,
+                          }}
                         >
                           {cat.emoji} {cat.label}
                         </span>
@@ -400,9 +441,13 @@ export default function SavedList({
                       >
                         {LEAN_META[r.lean].label}
                       </span>
-                      <OpinionTag story={{ link: r.link, title: r.title ?? "" }} />
+                      <OpinionTag
+                        story={{ link: r.link, title: r.title ?? "" }}
+                      />
                       <span>· saved {timeAgo(r.savedAt)}</span>
-                      {r.external && <span className="text-slate-500">· source ↗</span>}
+                      {r.external && (
+                        <span className="text-slate-500">· source ↗</span>
+                      )}
                     </div>
                   </div>
                 </Link>

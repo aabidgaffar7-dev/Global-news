@@ -35,9 +35,10 @@ export default async function HistoryPage({
     cat?: string;
     lean?: string;
     sort?: string;
+    live?: string;
   }>;
 }) {
-  const { q, n, cat, lean, sort: sortParam } = await searchParams;
+  const { q, n, cat, lean, sort: sortParam, live: liveParam } = await searchParams;
   // "oldest" flips the viewed_at order server-side, so Load more pages
   // through the earliest reads first (same pattern as /saved).
   const sort: HistorySort =
@@ -150,6 +151,7 @@ export default async function HistoryPage({
           total={Math.max(count ?? 0, rows.length)}
           moreHref={hasMore ? `/history?${moreQuery}` : null}
           sort={sort}
+          initialLiveOnly={liveParam === "1"}
           maxLimit={MAX}
         />
       </main>

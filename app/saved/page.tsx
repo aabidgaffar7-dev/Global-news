@@ -27,6 +27,7 @@ export default async function SavedPage({
     lean?: string;
     cat?: string;
     sort?: string;
+    live?: string;
     q?: string;
   }>;
 }) {
@@ -35,7 +36,7 @@ export default async function SavedPage({
 
   // lean/cat are the list's chip filters; SavedList validates them and keeps
   // them in the URL so a filtered view survives "Load more" and refreshes.
-  const { n, lean, cat, q, sort: sortParam } = await searchParams;
+  const { n, lean, cat, q, sort: sortParam, live: liveParam } = await searchParams;
   const sort: SavedSort =
     sortParam === "oldest" || sortParam === "live" ? sortParam : "newest";
   const asked = Math.floor(Number(n));
@@ -124,6 +125,7 @@ export default async function SavedPage({
           total={Math.max(count ?? 0, rows.length)}
           moreHref={hasMore ? `/saved?${moreQuery}` : null}
           sort={sort}
+          initialLiveOnly={liveParam === "1"}
           initialLean={lean ?? null}
           initialCategory={cat ?? null}
           initialQuery={q ?? null}

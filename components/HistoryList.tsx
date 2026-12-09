@@ -59,6 +59,7 @@ export default function HistoryList({
   total,
   maxLimit = 1200,
   sort = "newest",
+  initialLiveOnly = false,
 }: {
   items: HistoryItem[];
   userId: string;
@@ -78,6 +79,8 @@ export default function HistoryList({
   maxLimit?: number;
   /** Server-applied order (`?sort=`); chips link to the other order. */
   sort?: HistorySort;
+  /** `?live=1`: only reads still in the live feed. */
+  initialLiveOnly?: boolean;
 }) {
   const saved = new Set(savedLinks);
   // Same remembered "Hide opinion" choice as the rest of the site.
@@ -112,11 +115,19 @@ export default function HistoryList({
     setLeanState(v);
     setParams({ lean: v === "all" ? null : v });
   };
+  // "Live only": hide reads that have left the live feed (they open at the
+  // source instead). Kept in the URL as ?live=1 like the chips.
+  const [liveOnly, setLiveOnlyState] = useState(initialLiveOnly);
+  const setLiveOnly = (v: boolean) => {
+    setLiveOnlyState(v);
+    setParams({ live: v ? "1" : null });
+  };
   const clearFilters = () => {
     setQueryState("");
     setCategoryState("all");
     setLeanState("all");
-    setParams({ q: null, cat: null, lean: null });
+    setLiveOnlyState(false);
+    setParams({ q: null, cat: null, lean: null, live: null });
   };
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   // Mark the searched words in each row, wherever they matched.
@@ -130,7 +141,8 @@ export default function HistoryList({
   const opinionOk = hideOpinion
     ? items.filter((r) => !isOpinion(asStory(r)))
     : items;
-  const afterQuery = opinionOk.filter(queryOk);
+  const liveOk = (r: HistoryItem) => !liveOnly || !r.external;
+  const afterQuery = opinionOk.filter(queryOk).filter(liveOk);
   const leanOk = (r: HistoryItem) => lean === "all" || r.lean === lean;
   const catOk = (r: HistoryItem) => category === "all" || catOf(r) === category;
   // Each chip row's counts follow Hide opinion, the search box and the other
@@ -143,12 +155,10 @@ export default function HistoryList({
     catCounts.set(catOf(r), (catCounts.get(catOf(r)) ?? 0) + 1);
   const leans = LEAN_ORDER.filter((l) => leanCounts.has(l) || l === lean);
   const showLeanRow = new Set(items.map((r) => r.lean)).size > 1;
-  const cats = CATEGORY_CHIPS.filter(
-    (c) => catCounts.has(c) || c === category,
-  );
+  const cats = CATEGORY_CHIPS.filter((c) => catCounts.has(c) || c === category);
   const showCatRow = new Set(items.map(catOf)).size > 1;
   const visible = afterQuery.filter((r) => leanOk(r) && catOk(r));
-  const chipFiltered = category !== "all" || lean !== "all";
+  const chipFiltered = category !== "all" || lean !== "all" || liveOnly;
   const filtered = terms.length > 0 || chipFiltered;
   // "Load more" re-renders the page with a bigger limit; carry the search
   // text. `n` overrides the limit (used by "Search all").
@@ -159,6 +169,7 @@ export default function HistoryList({
     if (terms.length) p.set("q", query);
     if (category !== "all") p.set("cat", category);
     if (lean !== "all") p.set("lean", lean);
+    if (liveOnly) p.set("live", "1");
     return `${path}?${p.toString()}`;
   };
   const moreLink = moreHref ? withQuery(moreHref) : null;
@@ -170,12 +181,16 @@ export default function HistoryList({
     if (terms.length) p.set("q", query);
     if (category !== "all") p.set("cat", category);
     if (lean !== "all") p.set("lean", lean);
+    if (liveOnly) p.set("live", "1");
     const str = p.toString();
     return `/history${str ? `?${str}` : ""}`;
   };
   // A search only sees loaded rows; when more history exists, offer to load
   // it all (up to `maxLimit`) so the search covers everything.
   const liveCount = items.filter((r) => !r.external).length;
+  // Only worth offering when the loaded reads mix live and gone articles.
+  const liveToggleShown =
+    liveOnly || (liveCount > 0 && liveCount < items.length);
   const searchAllLink =
     moreHref && filtered ? withQuery(moreHref, maxLimit) : null;
   const historyTotal = Math.max(items.length, total ?? 0);
@@ -237,23 +252,40 @@ export default function HistoryList({
           />
         </div>
       )}
-      {(opinionCount > 0 || hideOpinion) && (
+      {(opinionCount > 0 || hideOpinion || liveToggleShown) && (
         <div
           className={`${items.length > 1 ? "mt-3" : "mt-6"} flex flex-wrap items-center gap-2 text-xs`}
         >
-          <button
-            type="button"
-            onClick={() => setHideOpinion(!hideOpinion)}
-            aria-pressed={hideOpinion}
-            title={`${opinionCount} opinion piece${opinionCount === 1 ? "" : "s"} in your history`}
-            className={`rounded-full border px-2.5 py-1 transition ${
-              hideOpinion
-                ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
-                : "border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25"
-            }`}
-          >
-            {hideOpinion ? "✓ Opinion hidden" : "Hide opinion"}
-          </button>
+          {liveToggleShown && (
+            <button
+              type="button"
+              onClick={() => setLiveOnly(!liveOnly)}
+              aria-pressed={liveOnly}
+              title="Only show reads still in the live feed (they open in GlobeNews)"
+              className={`rounded-full border px-2.5 py-1 transition ${
+                liveOnly
+                  ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25"
+              }`}
+            >
+              {liveOnly ? "✓ Live only" : "Live only"} · {liveCount}
+            </button>
+          )}
+          {(opinionCount > 0 || hideOpinion) && (
+            <button
+              type="button"
+              onClick={() => setHideOpinion(!hideOpinion)}
+              aria-pressed={hideOpinion}
+              title={`${opinionCount} opinion piece${opinionCount === 1 ? "" : "s"} in your history`}
+              className={`rounded-full border px-2.5 py-1 transition ${
+                hideOpinion
+                  ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25"
+              }`}
+            >
+              {hideOpinion ? "✓ Opinion hidden" : "Hide opinion"}
+            </button>
+          )}
           {hideOpinion && opinionCount > 0 && (
             <span className="text-slate-500">
               {opinionCount} opinion piece{opinionCount === 1 ? "" : "s"} hidden
@@ -303,8 +335,8 @@ export default function HistoryList({
       )}
       {visible.length === 0 && filtered ? (
         <p className="glass mt-6 rounded-2xl p-8 text-center text-slate-400">
-          Nothing in your {searchAllLink ? `${items.length} loaded reads` : "history"}{" "}
-          matches{" "}
+          Nothing in your{" "}
+          {searchAllLink ? `${items.length} loaded reads` : "history"} matches{" "}
           {terms.length ? <>&ldquo;{query.trim()}&rdquo;</> : "these filters"}
           {terms.length && chipFiltered ? " with these filters" : ""}
           {hideOpinion ? " (opinion hidden)" : ""}.{" "}
