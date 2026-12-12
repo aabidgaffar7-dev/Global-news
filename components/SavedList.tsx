@@ -218,6 +218,39 @@ export default function SavedList({
     });
   }
 
+  // Bulk clean-up: saves that have left the live feed (they only open at the
+  // source now). Acts on the loaded rows only, behind a confirm step.
+  const goneLinks = rows.filter((r) => r.external).map((r) => r.link);
+  const [confirmGone, setConfirmGone] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState(false);
+  async function removeGone() {
+    if (bulkBusy || goneLinks.length === 0) return;
+    setBulkBusy(true);
+    setBulkError(false);
+    const sb = getBrowserSupabase();
+    const done: string[] = [];
+    let failed = false;
+    // Batches keep the request URL short (links can be long).
+    for (let i = 0; i < goneLinks.length; i += 40) {
+      const batch = goneLinks.slice(i, i + 40);
+      const { error } = await sb
+        .from("saved")
+        .delete()
+        .eq("user_id", userId)
+        .in("link", batch);
+      if (error) {
+        failed = true;
+        break;
+      }
+      done.push(...batch);
+    }
+    setRemoved((s) => new Set([...s, ...done]));
+    setBulkError(failed);
+    setConfirmGone(false);
+    setBulkBusy(false);
+  }
+
   if (rows.length === 0)
     return (
       <p className="glass mt-8 rounded-2xl p-10 text-center text-slate-400">
@@ -312,6 +345,51 @@ export default function SavedList({
           {hideOpinion && opinionCount > 0 && (
             <span className="text-slate-500">
               {opinionCount} opinion piece{opinionCount === 1 ? "" : "s"} hidden
+            </span>
+          )}
+        </div>
+      )}
+      {goneLinks.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          {confirmGone ? (
+            <>
+              <span className="text-slate-300">
+                Remove {goneLinks.length} saved article
+                {goneLinks.length === 1 ? "" : "s"} no longer in the live feed
+                {moreLink ? " (from the loaded list)" : ""}? This can&apos;t be
+                undone.
+              </span>
+              <button
+                type="button"
+                onClick={removeGone}
+                disabled={bulkBusy}
+                className="rounded-full border border-rose-400/40 bg-rose-400/10 px-2.5 py-1 text-rose-200 transition hover:bg-rose-400/20 disabled:opacity-50"
+              >
+                {bulkBusy ? "Removing…" : "Yes, remove"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmGone(false)}
+                disabled={bulkBusy}
+                className="rounded-full border border-white/10 px-2.5 py-1 text-slate-300 transition hover:border-white/25 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmGone(true)}
+              title="Saved articles that have left the live feed only open at the source"
+              className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-slate-400 transition hover:border-rose-400/40 hover:text-rose-300"
+            >
+              Remove {goneLinks.length} no-longer-live save
+              {goneLinks.length === 1 ? "" : "s"}
+            </button>
+          )}
+          {bulkError && (
+            <span role="alert" className="text-rose-300">
+              Some couldn&apos;t be removed. Try again.
             </span>
           )}
         </div>
