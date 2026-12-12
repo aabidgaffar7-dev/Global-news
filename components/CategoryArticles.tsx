@@ -13,6 +13,7 @@ import { useHideOpinion } from "@/lib/opinion-client";
 import { useUrlParams } from "@/lib/url-state-client";
 import CopyViewLink from "@/components/CopyViewLink";
 import type { Story } from "@/lib/news";
+import { Highlight, wholeWordPattern } from "@/lib/highlight";
 
 // Articles arrive already score-sorted (Most Popular). The toggle re-sorts
 // client-side so readers can flip to chronological without a round-trip.
@@ -26,13 +27,20 @@ export default function CategoryArticles({
   color,
   label,
   showRegion = true,
+  highlightWord,
 }: {
   articles: Story[];
   color: string;
   label: string;
   /** False where the page already filters by region server-side (topics). */
   showRegion?: boolean;
+  /** Topic pages: mark this whole word in headlines (why each story is listed). */
+  highlightWord?: string;
 }) {
+  const highlight = useMemo(
+    () => (highlightWord ? wholeWordPattern(highlightWord) : null),
+    [highlightWord],
+  );
   const [params, setParams] = useUrlParams();
   const sort: "popular" | "latest" =
     params.get("sort") === "latest" ? "latest" : "popular";
@@ -238,6 +246,7 @@ export default function CategoryArticles({
                 story={story}
                 categoryColor={color}
                 categoryLabel={label}
+                highlight={highlight}
               />
             ))}
           </div>
@@ -261,10 +270,12 @@ function ArticleCard({
   story,
   categoryColor,
   categoryLabel,
+  highlight,
 }: {
   story: Story;
   categoryColor: string;
   categoryLabel: string;
+  highlight: RegExp | null;
 }) {
   const lean = LEAN_META[story.lean];
   return (
@@ -284,7 +295,7 @@ function ArticleCard({
         </div>
         <div className="flex flex-1 flex-col p-4">
           <h3 className="font-display line-clamp-2 font-medium text-slate-100 group-hover:text-white">
-            {story.title}
+            <Highlight text={story.title} pattern={highlight} />
           </h3>
           {story.summary && (
             <p className="mt-2 line-clamp-3 flex-1 text-sm text-slate-400">

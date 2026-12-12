@@ -1,5 +1,5 @@
 // Shared search-term highlighting for result lists (/search, /saved,
-// /history). Plain React text nodes and <mark>s: no HTML from a feed is ever
+// /history, /topic). Plain React text nodes and <mark>s: no HTML from a feed is ever
 // injected.
 
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -27,6 +27,15 @@ export function substringPattern(query: string): RegExp | null {
   ].sort((a, b) => b.length - a.length);
   if (terms.length === 0) return null;
   return new RegExp(`(${terms.map(escapeRe).join("|")})`, "giu");
+}
+
+// /topic/[word]: a topic is a whole headline word (see topicKeywords in
+// lib/compare.ts, which splits on anything but a-z0-9), so mark it only as a
+// whole word: "iran" marks "Iran" and "Iran's" but not "Iranian".
+export function wholeWordPattern(word: string): RegExp | null {
+  const w = word.trim().toLowerCase();
+  if (!w) return null;
+  return new RegExp(`(?<![a-z0-9])(${escapeRe(w)})(?![a-z0-9])`, "gi");
 }
 
 export function Highlight({

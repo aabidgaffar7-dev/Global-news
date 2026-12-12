@@ -157,6 +157,7 @@ export default async function TopicPage({
               color="#22d3ee"
               label={w}
               showRegion={false}
+              highlightWord={w}
             />
           </>
         ) : (
