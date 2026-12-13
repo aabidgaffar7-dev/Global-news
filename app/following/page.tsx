@@ -14,6 +14,8 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Your Newsroom" };
 
+const WIRE_BUFFER = 45;
+
 export default async function FollowingPage() {
   const user = await getUser();
   if (!user) redirect("/login");
@@ -151,13 +153,18 @@ export default async function FollowingPage() {
       (a, b) =>
         new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
     )
-    .slice(0, 30)
+    // A little headroom past the 30-row wire so the client-side "Hide opinion"
+    // toggle still fills the wire after dropping opinion pieces.
+    .slice(0, WIRE_BUFFER)
     .map((s) => {
       const cat = CATEGORY_META[s.category];
       return {
         id: s.id,
         title: s.title,
+        link: s.link,
         summary: s.summary,
+        category: s.category,
+        imageUrl: s.imageUrl,
         source: s.source,
         lean: s.lean,
         categoryLabel: cat.label,
@@ -170,7 +177,23 @@ export default async function FollowingPage() {
       };
     });
 
+  // Per-user page already, so saved state for every wire row loads in one
+  // query. Resilient if the `saved` table is missing (stars start empty).
+  const savedLinks: string[] = [];
+  if (feed.length > 0) {
+    const { data: savedRows } = await sb
+      .from("saved")
+      .select("link")
+      .eq("user_id", user.id)
+      .in(
+        "link",
+        feed.map((s) => s.link),
+      );
+    for (const row of savedRows ?? []) savedLinks.push(row.link as string);
+  }
+
   const newest = feed[0]?.publishedAt;
+  // feed may hold up to WIRE_BUFFER rows; FollowingHub shows at most 30.
   const totalFollows = follows.length;
 
   return (
@@ -206,6 +229,7 @@ export default async function FollowingPage() {
             topics={topics}
             locations={locations}
             feed={feed}
+            savedLinks={savedLinks}
           />
         </div>
       </main>

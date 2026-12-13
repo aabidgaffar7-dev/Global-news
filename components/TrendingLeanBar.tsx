@@ -6,10 +6,13 @@ export default function TrendingLeanBar({
   leans,
   title = "Today's trending mix",
   caption,
+  className = "mx-auto mt-8 max-w-2xl",
 }: {
   leans: Lean[];
   title?: string;
   caption?: string;
+  /** Outer spacing/width; defaults to the centred home-page placement. */
+  className?: string;
 }) {
   const total = leans.length;
   if (total === 0) return null;
@@ -18,7 +21,7 @@ export default function TrendingLeanBar({
   const bands = ORDER.map((l) => ({ l, c: counts.get(l) ?? 0 }));
 
   return (
-    <div className="glass mx-auto mt-8 max-w-2xl rounded-2xl px-5 py-4 text-left">
+    <div className={`glass rounded-2xl px-5 py-4 text-left ${className}`}>
       <div className="flex items-baseline justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
           {title}

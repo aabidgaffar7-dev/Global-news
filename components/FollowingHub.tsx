@@ -1,11 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { LEAN_META, LEAN_ORDER, type Lean } from "@/lib/feeds";
 import { storyPlace, timeAgo } from "@/lib/format";
+import OpinionTag from "@/components/OpinionTag";
+import SaveButton from "@/components/SaveButton";
+import { isOpinion } from "@/lib/compare";
+import { useHideOpinion } from "@/lib/opinion-client";
 
 type Follow = { kind: string; value: string };
 
@@ -35,9 +39,13 @@ export type Match = {
 export type AttributedStory = {
   id: string;
   title: string;
+  link: string;
   summary?: string;
   source: string;
   lean: Lean;
+  /** Category slug (stored with saved articles). */
+  category: string;
+  imageUrl?: string;
   categoryLabel: string;
   categoryColor: string;
   categoryEmoji: string;
@@ -51,6 +59,9 @@ export type AttributedStory = {
 // Collapsed previews so these (growing) lists don't dominate the page.
 const SOURCE_PREVIEW = 6;
 const LOCATION_PREVIEW = 8;
+// Rows shown on the Live Wire (the server sends a few extra so hiding
+// opinion pieces doesn't leave it short).
+const WIRE_SIZE = 30;
 
 export default function FollowingHub({
   userId,
@@ -59,6 +70,7 @@ export default function FollowingHub({
   topics,
   locations,
   feed,
+  savedLinks,
 }: {
   userId: string;
   initialFollows: Follow[];
@@ -66,6 +78,8 @@ export default function FollowingHub({
   topics: TopicCard[];
   locations: LocationCard[];
   feed: AttributedStory[];
+  /** Links on the wire the reader has already saved. */
+  savedLinks: string[];
 }) {
   const router = useRouter();
   // Coalesce rapid follow sprees into one server re-render instead of firing
@@ -76,6 +90,21 @@ export default function FollowingHub({
     refreshTimer.current = setTimeout(() => router.refresh(), 800);
   }
   const [follows, setFollows] = useState<Follow[]>(initialFollows);
+  // "Hide opinion" shares the gn_hide_opinion cookie with the other pages.
+  const [hideOpinion, setHideOpinion] = useHideOpinion();
+  const opinionCount = useMemo(
+    () => feed.slice(0, WIRE_SIZE).filter((s) => isOpinion(s)).length,
+    [feed],
+  );
+  const wire = useMemo(
+    () =>
+      (hideOpinion ? feed.filter((s) => !isOpinion(s)) : feed).slice(
+        0,
+        WIRE_SIZE,
+      ),
+    [feed, hideOpinion],
+  );
+  const savedSet = useMemo(() => new Set(savedLinks), [savedLinks]);
   const [keyword, setKeyword] = useState("");
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [sourceSort, setSourceSort] = useState<"all" | "lean" | "region">("all");
@@ -218,7 +247,7 @@ export default function FollowingHub({
 
   return (
     <div className="space-y-12">
-      <StatRibbon counts={counts} feedLength={feed.length} />
+      <StatRibbon counts={counts} feedLength={wire.length} />
 
       <LeanBalanceMeter leanCounts={leanCounts} total={counts.sources} />
 
@@ -379,7 +408,7 @@ export default function FollowingHub({
 
       {/* ── Live Wire ── */}
       <section id="wire" className="scroll-mt-[130px]">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h2 className="font-display text-2xl font-medium text-[#ece8e1]">
             Live <span className="aurora-text italic">Wire</span>
           </h2>
@@ -387,8 +416,27 @@ export default function FollowingHub({
             <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-cyan-400" />
             Live
           </span>
-          {feed.length > 0 && (
-            <span className="text-sm text-slate-500">{feed.length} stories</span>
+          {wire.length > 0 && (
+            <span className="text-sm text-slate-500">{wire.length} stories</span>
+          )}
+          {(opinionCount > 0 || hideOpinion) && (
+            <button
+              type="button"
+              onClick={() => setHideOpinion(!hideOpinion)}
+              aria-pressed={hideOpinion}
+              title={
+                hideOpinion
+                  ? "Show opinion, editorial and analysis pieces again"
+                  : `${opinionCount} opinion piece${opinionCount === 1 ? "" : "s"} on your wire`
+              }
+              className={`ml-auto rounded-full border px-2.5 py-1 text-xs transition ${
+                hideOpinion
+                  ? "border-transparent bg-white/10 text-white"
+                  : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+              }`}
+            >
+              {hideOpinion ? "✓ Opinion hidden" : "Hide opinion"}
+            </button>
           )}
         </div>
 
@@ -413,14 +461,21 @@ export default function FollowingHub({
               </a>
             </div>
           </div>
-        ) : feed.length === 0 ? (
+        ) : wire.length === 0 ? (
           <p className="glass mt-4 rounded-2xl p-8 text-center text-slate-400">
-            Nothing on the wire from your follows right now — check back soon.
+            {feed.length > 0
+              ? "Only opinion pieces on your wire right now. Turn off “Hide opinion” to see them."
+              : "Nothing on the wire from your follows right now — check back soon."}
           </p>
         ) : (
           <ul className="mt-4 space-y-3">
-            {feed.map((story) => (
-              <WireRow key={story.id} story={story} />
+            {wire.map((story) => (
+              <WireRow
+                key={story.id}
+                story={story}
+                userId={userId}
+                saved={savedSet.has(story.link)}
+              />
             ))}
           </ul>
         )}
@@ -501,7 +556,12 @@ function LeanBalanceMeter({
   // Honest verdict from the real spread (the roster skews center/international).
   let dominant: Lean = "center";
   let max = -1;
-  for (const b of bands) if (b.count > max) (max = b.count), (dominant = b.lean);
+  for (const b of bands) {
+    if (b.count > max) {
+      max = b.count;
+      dominant = b.lean;
+    }
+  }
   const distinct = bands.filter((b) => b.count > 0).length;
   let verdict = "Just getting started";
   let balanced = false;
@@ -780,7 +840,15 @@ function LocationTile({
   );
 }
 
-function WireRow({ story }: { story: AttributedStory }) {
+function WireRow({
+  story,
+  userId,
+  saved,
+}: {
+  story: AttributedStory;
+  userId: string;
+  saved: boolean;
+}) {
   const lean = LEAN_META[story.lean];
   const m = story.match;
   const place = storyPlace({
@@ -789,10 +857,10 @@ function WireRow({ story }: { story: AttributedStory }) {
     country: story.country ?? "",
   });
   return (
-    <li>
+    <li className="relative">
       <Link
         href={`/article/${story.id}`}
-        className="group glass block rounded-2xl p-4 transition hover:-translate-y-0.5 hover:border-white/25"
+        className="group glass block rounded-2xl p-4 pr-20 transition hover:-translate-y-0.5 hover:border-white/25"
       >
         <span
           className="mb-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
@@ -813,6 +881,7 @@ function WireRow({ story }: { story: AttributedStory }) {
           <span className="text-slate-500">
             {place ? `· 📍 ${place} ` : ""}· {timeAgo(story.publishedAt)}
           </span>
+          <OpinionTag story={story} />
         </div>
         <h3 className="font-display font-medium text-[#ece8e1] group-hover:text-white">
           {story.title}
@@ -823,6 +892,22 @@ function WireRow({ story }: { story: AttributedStory }) {
           </p>
         )}
       </Link>
+      {/* Outside the link so the star doesn't open the article. */}
+      <div className="absolute right-4 top-4 text-[11px]">
+        <SaveButton
+          compact
+          userId={userId}
+          initialSaved={saved}
+          story={{
+            storyId: story.id,
+            link: story.link,
+            title: story.title,
+            source: story.source,
+            category: story.category,
+            imageUrl: story.imageUrl,
+          }}
+        />
+      </div>
     </li>
   );
 }
