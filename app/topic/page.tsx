@@ -55,7 +55,8 @@ export default async function TopicsPage() {
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-slate-400">
           Words that more than one outlet is headlining right now, ranked by how
-          many different outlets use them.
+          many different outlets use them. Each shows how many recent stories and
+          outlets mention it.
         </p>
         <TopicSearch suggestions={suggestions} />
         {topics.length > 0 ? (
@@ -68,7 +69,7 @@ export default async function TopicsPage() {
                 >
                   {t.word}
                   <span className="text-xs normal-case text-slate-500">
-                    {t.outlets} outlets
+                    {countLabel(mixes.get(t.word), t.outlets)}
                   </span>
                   <MiniBar mix={mixes.get(t.word)} />
                 </Link>
@@ -83,6 +84,14 @@ export default async function TopicsPage() {
       </main>
     </div>
   );
+}
+
+/** "N stories · M outlets", from the same window the lean bar counts. */
+function countLabel(mix: Map<Lean, number> | undefined, outlets: number) {
+  let n = 0;
+  for (const v of mix?.values() ?? []) n += v;
+  const o = `${outlets} ${outlets === 1 ? "outlet" : "outlets"}`;
+  return n > 0 ? `${n} ${n === 1 ? "story" : "stories"} · ${o}` : o;
 }
 
 function MiniBar({ mix }: { mix?: Map<Lean, number> }) {
