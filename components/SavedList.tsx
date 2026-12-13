@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import StoryImage from "@/components/StoryImage";
 import OpinionTag from "@/components/OpinionTag";
@@ -195,27 +195,79 @@ export default function SavedList({
     liveOnly || (liveCount > 0 && liveCount < rows.length);
   const savedTotal = Math.max(rows.length, (total ?? 0) - removed.size);
 
+  // "Undo" for a few seconds after removing one save. The delete returns
+  // the removed row, so undo puts back exactly that row (same story_id and
+  // saved_at, so it returns to its old place in the list).
+  const [undo, setUndo] = useState<{
+    link: string;
+    title: string;
+    row: Record<string, unknown>;
+  } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoError, setUndoError] = useState(false);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+    },
+    [],
+  );
+  function showUndo(next: typeof undo) {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndo(next);
+    setUndoError(false);
+    if (next) undoTimer.current = setTimeout(() => setUndo(null), 8000);
+  }
+
+  function unremove(link: string) {
+    setRemoved((s) => {
+      const next = new Set(s);
+      next.delete(link);
+      return next;
+    });
+  }
+
   async function remove(link: string) {
     if (pending.has(link)) return;
+    const title = rows.find((r) => r.link === link)?.title ?? "Article";
     setPending((p) => new Set(p).add(link));
     setRemoved((s) => new Set(s).add(link));
-    const { error } = await getBrowserSupabase()
+    const { data, error } = await getBrowserSupabase()
       .from("saved")
       .delete()
       .eq("user_id", userId)
-      .eq("link", link);
+      .eq("link", link)
+      .select("story_id,link,title,source,category,image_url,saved_at");
     if (error)
       // Roll back so the list matches the DB.
-      setRemoved((s) => {
-        const next = new Set(s);
-        next.delete(link);
-        return next;
-      });
+      unremove(link);
+    else if (data?.[0]) showUndo({ link, title, row: data[0] });
     setPending((p) => {
       const next = new Set(p);
       next.delete(link);
       return next;
     });
+  }
+
+  async function undoRemove() {
+    if (!undo || undoBusy) return;
+    setUndoBusy(true);
+    // Upsert so a re-save from another tab in the meantime isn't an error.
+    const { error } = await getBrowserSupabase()
+      .from("saved")
+      .upsert(
+        { ...undo.row, user_id: userId },
+        { onConflict: "user_id,link", ignoreDuplicates: true },
+      );
+    setUndoBusy(false);
+    if (error) {
+      // Keep the toast up so the reader can retry.
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+      setUndoError(true);
+      return;
+    }
+    unremove(undo.link);
+    showUndo(null);
   }
 
   // Bulk clean-up: saves that have left the live feed (they only open at the
@@ -251,12 +303,47 @@ export default function SavedList({
     setBulkBusy(false);
   }
 
+  const undoToast = undo && (
+    <div
+      role="status"
+      className="fixed inset-x-0 bottom-5 z-50 flex justify-center px-4"
+    >
+      <div className="glass flex max-w-md items-center gap-3 rounded-full border border-white/15 px-4 py-2 text-sm text-slate-200 shadow-lg">
+        <span className="min-w-0 truncate">
+          {undoError ? "Couldn't restore it. " : "Removed "}
+          {!undoError && (
+            <span className="text-slate-400">&ldquo;{undo.title}&rdquo;</span>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={undoRemove}
+          disabled={undoBusy}
+          className="shrink-0 font-medium text-cyan-300 hover:text-cyan-200 disabled:opacity-50"
+        >
+          {undoBusy ? "Restoring…" : undoError ? "Try again" : "Undo"}
+        </button>
+        <button
+          type="button"
+          onClick={() => showUndo(null)}
+          aria-label="Dismiss"
+          className="shrink-0 text-slate-500 hover:text-slate-300"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
+  );
+
   if (rows.length === 0)
     return (
-      <p className="glass mt-8 rounded-2xl p-10 text-center text-slate-400">
-        Nothing saved yet — tap <span className="text-slate-200">☆ Save</span>{" "}
-        on any article and it&apos;ll wait for you here.
-      </p>
+      <>
+        <p className="glass mt-8 rounded-2xl p-10 text-center text-slate-400">
+          Nothing saved yet — tap <span className="text-slate-200">☆ Save</span>{" "}
+          on any article and it&apos;ll wait for you here.
+        </p>
+        {undoToast}
+      </>
     );
 
   return (
@@ -543,6 +630,7 @@ export default function SavedList({
           })}
         </ul>
       )}
+      {undoToast}
       {(moreLink || savedTotal > rows.length) && (
         <div className="mt-6 text-center">
           <p className="mb-2 text-xs text-slate-500">
